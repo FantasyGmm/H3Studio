@@ -455,6 +455,14 @@ pub fn ffmpeg(root: &Path) -> Res<PathBuf> {
             }
         }
     }
+    // Apps started from Finder generally don't inherit Homebrew's PATH.
+    #[cfg(target_os = "macos")]
+    {
+        let brew = Path::new("/opt/homebrew/bin/ffmpeg");
+        if brew.is_file() {
+            return Ok(brew.to_owned());
+        }
+    }
     Err(format!("缺少编码器 · {}", path.display()))
 }
 

@@ -3,6 +3,7 @@
 /engine/
 /data/
 /build/
+/dist/
 /models/
 /studio/gen/
 /H3 Studio.exe

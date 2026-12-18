@@ -192,6 +192,13 @@ async fn estimate(studio: Shared<'_>, spec: Spec) -> Res<Progress> {
 fn project() -> PathBuf {
     let exe = std::env::current_exe().unwrap();
     let dir = exe.parent().unwrap();
+    // A mounted DMG is read-only and writing into Contents would invalidate
+    // the app signature. Keep packaged builds' data and tools in the user profile.
+    #[cfg(target_os = "macos")]
+    if dir.ends_with("Contents/MacOS") {
+        let home = std::env::var_os("HOME").expect("Cannot locate the macOS home directory");
+        return PathBuf::from(home).join("Library/Application Support/H3 Studio");
+    }
     if matches!(
         dir.file_name().and_then(|n| n.to_str()),
         Some("debug" | "release")
