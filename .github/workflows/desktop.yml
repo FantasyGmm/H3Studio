@@ -60,6 +60,8 @@ jobs:
             ~/.cargo/registry/cache
             studio/target
           key: desktop-v1-${{ matrix.target }}-${{ steps.rust.outputs.version }}-${{ hashFiles('studio/Cargo.lock', 'studio/Cargo.toml', 'studio/vendor/**') }}
+          restore-keys: |
+            desktop-v1-${{ matrix.target }}-${{ steps.rust.outputs.version }}-
 
       - name: Check frontend and build release
         run: |

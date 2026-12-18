@@ -6,12 +6,31 @@
 
 ![H3 Studio 创作界面，左侧是生成参数，右侧是预览区与任务队列](docs/images/home.png)
 
+首次启动时主题跟随系统。点击右上角设置旁的太阳或月亮切换亮色与暗色，应用会记住选择。
+
+<details>
+<summary>查看暗色主题</summary>
+
+![H3 Studio 暗色主题](docs/images/dark.png)
+
+</details>
+
 ## 功能
 
 - **创作**　指定首尾帧和中间帧，组合图片、参考视频、音频与 LoRA。支持从已有任务复用参数。
 - **队列**　串行生成，支持暂停队列、取消任务、查看日志及恢复等待中的任务。引擎支持时可显示逐步预览。
 - **导出**　支持 MP4、MOV、MKV、WebM、AVI、MPEG-TS，输出帧率可设为 1 至 120 FPS。可保留无损母片，方便多次导出。
 - **硬件加速**　可独立选择 CPU 或 NVIDIA 光流插帧、CPU 或 NVENC 编码。支持部分成片的 NVDEC 解码、AMD AMF 双倍插帧和可关闭的 CPU 回退。可用功能取决于 FFmpeg 构建、驱动及显卡。
+
+## 下载桌面应用
+
+登录 GitHub，进入 [自动构建记录](https://github.com/FantasyGmm/H3Studio/actions?query=workflow%3A%22Desktop+packages%22)，打开一次成功的构建，从页面下方的 Artifacts 下载对应文件。构建包只包含桌面应用，需自备引擎、模型和 FFmpeg。
+
+| 平台 | 使用方式 |
+| --- | --- |
+| Windows x64 | 推荐使用。解压到可写目录，按下方第 2 步准备运行文件 |
+| Windows x86 | 提供 32 位 GUI。当前[上游 Windows 引擎](https://github.com/nihui/h3-ncnn-vulkan#download)为 64 位，仍需 64 位系统 |
+| macOS arm64 | 打开 DMG，将应用拖入「应用程序」。仅做了本地签名，未经 Apple 公证。工作目录为 `~/Library/Application Support/H3 Studio/` |
 
 ## Windows 快速开始
 
@@ -45,7 +64,7 @@ cd H3Studio
 
 ## 运行范围
 
-已在 Windows x64 验证构建、队列、界面与 FFmpeg 导出。Linux 和 macOS 尚未完成实机构建验证。完整验证范围和平台限制见 [开发文档](docs/DEVELOPMENT.md)。
+已在 Windows x64 验证队列、界面与 FFmpeg 导出。Windows x86 和 macOS arm64 通过了自动构建、后端测试和打包检查，尚未实测这两个版本的界面和模型推理。Linux 尚未验证。完整范围见 [开发文档](docs/DEVELOPMENT.md)。
 
 模型文件很大，首次使用前请检查上游的内存与磁盘要求。应用将提示词、任务记录、素材路径和日志保存在本机 `data/`，分享项目或报告问题前请检查其中的个人信息。H3 可能在模型目录中生成采样缓存。
 

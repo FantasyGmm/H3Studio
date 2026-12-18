@@ -28,7 +28,13 @@ cargo test --release --locked --manifest-path studio/Cargo.toml --target-dir bui
 cargo fmt --manifest-path studio/Cargo.toml --check
 ```
 
-Linux 和 macOS 使用 `engine/h3-ncnn-vulkan` 与 `tools/media/ffmpeg`，也支持从 PATH 查找 FFmpeg。请将可执行文件放到可写的目录，确认引擎和 FFmpeg 具有执行权限。跨平台源码尚未在这两个平台完成实测。
+Linux 和 macOS 使用 `engine/h3-ncnn-vulkan` 与 `tools/media/ffmpeg`，也支持从 PATH 查找 FFmpeg。macOS 还会检查 `/opt/homebrew/bin/ffmpeg`。请确认引擎和 FFmpeg 具有执行权限。
+
+## 自动构建
+
+[Desktop packages](../.github/workflows/desktop.yml) 在推送到 `main` 或 `ci/**`、推送 `v*` 标签及提交到 `main` 的拉取请求时运行。工作流进入默认分支后也可从 Actions 页面手动运行。
+
+每个平台检查前端脚本，编译发布版并用辅助进程运行后端测试。CI 不下载模型，也不运行依赖 FFmpeg 或显卡的测试。[打包脚本](../ci/package.py) 检查 Windows 可执行文件架构和 ZIP 完整性，或检查 macOS 架构、本地签名和 DMG 完整性。构建摘要列出 SHA-256，产物保留 30 天。
 
 ## Windows 测试
 
@@ -44,7 +50,7 @@ Linux 和 macOS 使用 `engine/h3-ncnn-vulkan` 与 `tools/media/ffmpeg`，也支
 
 ## 数据与任务
 
-默认使用可执行文件旁的工作目录。应用首次运行会查找 `models/h3/`，该目录不存在时也可通过环境变量 `H3_MODEL_DIR` 指定绝对路径。界面中已保存的路径优先。
+默认使用可执行文件旁的工作目录。macOS 应用包使用 `~/Library/Application Support/H3 Studio/`。应用首次运行会查找 `models/h3/`，该目录不存在时也可通过环境变量 `H3_MODEL_DIR` 指定绝对路径。界面中已保存的路径优先。
 
 | 位置 | 内容 |
 | --- | --- |

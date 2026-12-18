@@ -391,17 +391,16 @@ click('settings',()=>{
   prefs={...state.paths};
   $('paths').innerHTML=Object.entries({engine:'生成引擎',model:'模型目录',output:'输出目录'}).map(([k,label])=>
     '<label>'+label+'</label><div class="row"><input readonly id="path-'+k+'" value="'+esc(prefs[k])+'">'+btn('folder','选择'+label,'data-path="'+k+'"')+'</div>'
-  ).join('');$('prefs').showModal()
+  ).join('');$('prefs').showModal();health()
 });
-click('engine',()=>$('settings').click());
 $('paths').onclick=async e=>{
   const kind=e.target.closest('button')?.dataset.path;
   if(!kind)return;
   const [[p]=[]]=await invoke('pick',{kind,multiple:false});
-  if(p)prefs[kind]=$('path-'+kind).value=p;
+  if(p){prefs[kind]=$('path-'+kind).value=p;$('health').textContent=''}
 };
 click('save',async()=>{
-  await invoke('configure',{paths:prefs});$('prefs').close();await refresh();await health()
+  await invoke('configure',{paths:prefs});$('prefs').close();await refresh()
 });
 all('[data-close]').forEach(el=>el.onclick=()=>el.closest('dialog').close());
 click('min',()=>win.minimize());click('max',()=>win.toggleMaximize());
@@ -413,10 +412,10 @@ win.onCloseRequested(e=>{
 });
 async function health(){
   const ready=await invoke('ready');
-  $('engine').classList.toggle('off',!ready);$('health').textContent=ready?'H3 NCNN':'配置引擎'
+  $('health').textContent=ready?'引擎就绪':'请检查引擎与模型路径'
 }
 async function loop(){
   try{await refresh()}catch(e){console.error(e)}
   setTimeout(loop,state.jobs.some(active)?700:3000)
 }
-setMode('t2va');loadParams(defaults);loop();health();
+setMode('t2va');loadParams(defaults);loop();
