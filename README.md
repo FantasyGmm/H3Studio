@@ -25,7 +25,7 @@
 
 ## 下载桌面应用
 
-登录 GitHub，进入 [自动构建记录](https://github.com/FantasyGmm/H3Studio/actions?query=workflow%3A%22Desktop+packages%22)，打开一次成功的构建，从页面下方的 Artifacts 下载对应文件。构建包只包含桌面应用，需自备引擎、模型和 FFmpeg。
+在 [最新正式版](https://github.com/FantasyGmm/H3Studio/releases/latest) 的 Assets 中下载对应平台的文件。发布页提供 SHA-256 校验值。构建包只包含桌面应用，需自备引擎、模型和 FFmpeg。
 
 | 平台 | 使用方式 |
 | --- | --- |

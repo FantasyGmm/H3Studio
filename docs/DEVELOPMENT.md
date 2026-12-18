@@ -39,6 +39,12 @@ Linux 和 macOS 使用 `engine/h3-ncnn-vulkan` 与 `tools/media/ffmpeg`，也支
 
 为减少 Apple Silicon 运行器排队导致的构建取消，自动构建使用 Intel Mac 交叉编译 arm64 应用和测试程序，在 Intel Mac 上运行同一套后端测试。打包时用 `lipo` 核实应用架构。手动构建时可勾选 `Build and test on Apple Silicon` 直接在 Apple Silicon 上编译和运行测试。
 
+## 发布正式版
+
+同步更新 `studio/Cargo.toml`、`studio/Cargo.lock` 和 `studio/tauri.conf.json` 的版本，在 `docs/releases/v版本号.md` 编写发布说明。将改动合并进 main 后，给要发布的提交打上对应的 `v主版本.次版本.修订号` 标签并推送。
+
+标签构建的三个任务全部成功后，发布任务会检查版本、文件和摘要，再一起将两个 ZIP 和一个 DMG 发布到 [GitHub Releases](https://github.com/FantasyGmm/H3Studio/releases)。发布页列出三个文件的 SHA-256。普通分支推送、拉取请求和手动构建只生成临时产物。
+
 ## Windows 测试
 
 ```powershell
