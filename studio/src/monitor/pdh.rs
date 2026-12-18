@@ -30,9 +30,11 @@ struct Adapter {
     luid: String,
     capacity: u64,
 }
-fn adapter(vendor: Option<u32>) -> Option<Adapter> {
+fn adapters(vendor: Option<u32>) -> Vec<Adapter> {
     unsafe {
-        let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
+        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
+            return Vec::new();
+        };
         let mut devices = vec![];
         for index in 0..32 {
             let Ok(dev) = factory.EnumAdapters1(index) else {
@@ -51,12 +53,31 @@ fn adapter(vendor: Option<u32>) -> Option<Adapter> {
                 capacity: desc.DedicatedVideoMemory as u64,
             });
         }
-        // Never mix a vendor reading with another device's media engine.
-        if vendor.is_some() && devices.len() != 1 {
-            return None;
-        }
-        devices.into_iter().max_by_key(|v| v.capacity)
+        devices.sort_by_key(|v| std::cmp::Reverse(v.capacity));
+        devices
     }
+}
+type Values = Vec<(String, f64)>;
+
+// DXGI can expose several LUIDs for the same board, but only one may
+// have WDDM counters. Select a reporting adapter before filtering its engines.
+fn reporting<'a>(
+    devices: &'a [Adapter],
+    vendor: Option<u32>,
+    gpu: &Values,
+    vram: &Values,
+) -> Option<&'a Adapter> {
+    let mut matches = devices.iter().filter(|device| {
+        vram.iter()
+            .chain(gpu)
+            .any(|(s, _)| s.contains(&device.luid))
+    });
+    let selected = matches.next()?;
+    // Never combine vendor metrics with a different GPU's media engine.
+    if vendor.is_some() && matches.next().is_some() {
+        return None;
+    }
+    Some(selected)
 }
 
 fn add(query: PDH_HQUERY, name: &str) -> Option<PDH_HCOUNTER> {
@@ -80,7 +101,7 @@ fn scalar(counter: Option<PDH_HCOUNTER>) -> Option<f64> {
     }
     valid(v)
 }
-fn values(counter: Option<PDH_HCOUNTER>, luid: &str) -> Vec<(String, f64)> {
+fn values(counter: Option<PDH_HCOUNTER>) -> Values {
     let Some(h) = counter else { return vec![] };
     let (mut bytes, mut count) = (0, 0);
     unsafe {
@@ -107,12 +128,12 @@ fn values(counter: Option<PDH_HCOUNTER>, luid: &str) -> Vec<(String, f64)> {
                     return None;
                 }
                 let key = item.szName.to_string().ok()?.to_ascii_lowercase();
-                key.contains(luid).then_some((key, v))
+                Some((key, v))
             })
             .collect()
     }
 }
-fn engines(data: Vec<(String, f64)>) -> [Option<f64>; 3] {
+fn engines(data: impl IntoIterator<Item = (String, f64)>) -> [Option<f64>; 3] {
     let mut totals = HashMap::new();
     for (name, value) in data {
         if let Some((_, engine)) = name.split_once("_phys_") {
@@ -139,7 +160,7 @@ pub(super) struct Query {
     write: Option<PDH_HCOUNTER>,
     engine: Option<PDH_HCOUNTER>,
     vram: Option<PDH_HCOUNTER>,
-    adapter: Option<Adapter>,
+    adapters: Vec<Adapter>,
     vendor: Option<u32>,
     attempted: bool,
 }
@@ -162,7 +183,7 @@ impl Query {
             write: add(query, r"\PhysicalDisk(_Total)\Disk Write Bytes/sec"),
             engine: None,
             vram: None,
-            adapter: None,
+            adapters: Vec::new(),
             vendor,
             attempted: false,
         })
@@ -171,8 +192,8 @@ impl Query {
         let media = g.encode.is_none() || g.decode.is_none() || g.busy.is_none();
         if !self.attempted && (media || g.memory.is_none()) {
             self.attempted = true;
-            self.adapter = adapter(self.vendor);
-            if self.adapter.is_some() {
+            self.adapters = adapters(self.vendor);
+            if !self.adapters.is_empty() {
                 if media {
                     self.engine = add(self.query, r"\GPU Engine(*)\Utilization Percentage")
                 }
@@ -184,10 +205,14 @@ impl Query {
         if unsafe { PdhCollectQueryData(self.query) } != 0 {
             return None;
         }
-        if let Some(a) = &self.adapter {
-            let [busy, encode, decode] = engines(values(self.engine, &a.luid));
-            let used = values(self.vram, &a.luid)
+        let gpu = values(self.engine);
+        let usage = values(self.vram);
+        if let Some(a) = reporting(&self.adapters, self.vendor, &gpu, &usage) {
+            let [busy, encode, decode] =
+                engines(gpu.into_iter().filter(|(name, _)| name.contains(&a.luid)));
+            let used = usage
                 .into_iter()
+                .filter(|(name, _)| name.contains(&a.luid))
                 .map(|(_, v)| v as u64)
                 .max();
             let vram = used.and_then(|v| memory(v, a.capacity));
@@ -217,6 +242,23 @@ impl Query {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn only_use_adapters_that_have_matching_counters() {
+        let devices = ["luid_1_", "luid_2_"].map(|id| super::Adapter {
+            name: "GPU".into(),
+            luid: id.into(),
+            capacity: 32,
+        });
+        let data = vec![("luid_2_phys_0".into(), 500.)];
+        let none = Vec::new();
+        assert_eq!(
+            super::reporting(&devices, None, &none, &data).unwrap().luid,
+            "luid_2_"
+        );
+        let other = vec![("pid_0_luid_1_phys_0".into(), 42.)];
+        assert!(super::reporting(&devices, Some(0x10de), &other, &data).is_none());
+        assert!(super::reporting(&devices, None, &none, &none).is_none());
+    }
+    #[test]
     fn busiest_engine_is_not_a_sum_of_unrelated_engines() {
         let data = [
             ("pid_1_phys_0_eng_0_engtype_3d", 35.),
@@ -224,7 +266,7 @@ mod tests {
             ("pid_2_phys_0_eng_1_engtype_videoencode", 15.),
         ];
         assert_eq!(
-            super::engines(data.into_iter().map(|(k, v)| (k.into(), v)).collect()),
+            super::engines(data.into_iter().map(|(k, v)| (k.into(), v))),
             [Some(66.), Some(15.), None]
         );
     }
