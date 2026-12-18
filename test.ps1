@@ -1,4 +1,4 @@
-param([switch]$Nvenc,[switch]$OpticalFlow)
+param([switch]$Nvenc,[switch]$OpticalFlow,[switch]$Monitor)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\env.ps1"
 $env:H3_TEST_HELPER = "$root\work\tmp\queue-helper.exe"
@@ -11,6 +11,7 @@ if ($LASTEXITCODE) { throw 'Fixture build failed' }
 $testArgs = @('--include-ignored')
 if (!$Nvenc) { $testArgs += @('--skip','hardware_nvenc') }
 if (!$OpticalFlow) { $testArgs += @('--skip','hardware_optical_flow') }
+if (!$Monitor) { $testArgs += @('--skip','hardware_monitor_live') }
 if (!(Test-Path -LiteralPath "$root\tools\media\ffmpeg.exe")) {
     if ($Nvenc -or $OpticalFlow) { throw 'GPU tests require tools\media\ffmpeg.exe' }
     Write-Host 'FFmpeg is not installed in tools\media. Skipping media integration tests.'

@@ -1,0 +1,57 @@
+#meters{
+  --mono:"Cascadia Mono","SFMono-Regular",Consolas,monospace;
+  display:flex;align-items:center;justify-content:center;min-width:0;
+}
+#monitor{height:70%;gap:0;border-radius:9px;cursor:pointer}
+#monitor:hover{background:var(--fill)}
+#monitor:active{transform:scale(.99)}
+[data-level]{--signal:#4280c9}
+[data-level=normal]{--signal:#25a77b}
+[data-level=warm]{--signal:#cc8d14}
+[data-level=high]{--signal:#e05d48}
+[data-theme=dark] [data-level]{--signal:#83b5ee}
+[data-theme=dark] [data-level=normal]{--signal:#5bdaaa}
+[data-theme=dark] [data-level=warm]{--signal:#ffd352}
+[data-theme=dark] [data-level=high]{--signal:#ff7866}
+.meter{display:inline-flex;align-items:center;justify-content:center;width:126px;gap:7px;height:27px}
+.meter+.meter{border-left:1px solid var(--line)}
+.meter>*{pointer-events:none}
+.meterNumber{display:grid;text-align:left;gap:2px;min-width:30px;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.meterNumber small{font:600 10px/1.1 var(--mono);color:var(--secondary);letter-spacing:.04em}
+.meterNumber b{font:600 13px/1.1 var(--mono)}
+.gauge{width:23px;height:23px;transform:rotate(-90deg);stroke-width:2.7}
+.gauge circle:first-child{stroke:var(--track)}
+.gauge circle+circle{stroke:var(--signal);stroke-linecap:butt}
+.spark{height:18px;width:40px;color:var(--signal);stroke-width:1.45}
+.spark circle{stroke:none;fill:currentColor}
+#meterTip{position:fixed;top:58px;transform:translateX(-50%);white-space:pre-line;line-height:1.7;font-size:12px;padding:10px 14px;background:var(--surface);box-shadow:0 6px 25px #0002;border:1px solid var(--edge);border-radius:10px;z-index:10;pointer-events:none;font-variant-numeric:tabular-nums}
+#monitorPanel{margin:68px auto auto;width:min(746px,94vw);max-height:calc(100vh - 88px);padding:21px}
+#monitorPanel::backdrop{backdrop-filter:none;background:#10121640}
+#monitorRate{font-size:11px;background:var(--fill);padding:4px 8px;border-radius:6px;color:var(--secondary);margin:0 auto 0 12px}
+#tuneMeters{margin-right:7px}
+#monitorDevices{color:var(--secondary);font-size:12px;margin:8px 0 17px}
+#charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.chart{border-radius:10px;background:var(--fill);padding:11px 13px;position:relative}
+.chart>div{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--label)}
+.chart b,.chart small{font-family:"Cascadia Mono","SFMono-Regular",Consolas,monospace;font-variant-numeric:tabular-nums}
+.chart b{font-size:15px;color:var(--ink)}
+.chart small{display:block;color:var(--secondary);font-size:11px;position:absolute;top:32px;left:13px}
+.chart .spark{width:100%;height:32px;display:block;margin-top:12px;background:linear-gradient(transparent 49%,var(--edge) 50%,transparent 53%)}
+#settingsTabs{grid-template-columns:1fr 1fr;margin-top:19px}
+#monitorPrefs{min-height:236px}
+#monitorPrefs .row{justify-content:space-between;margin-top:17px;min-height:30px;font-size:13px}
+#monitorInterval{width:110px;height:32px}
+#monitorPrefs .monitorHead{border-top:1px solid var(--line);padding-top:14px}
+#meterChoices{margin-top:10px;display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.sensorChoice{justify-content:flex-start;font-size:12px;color:var(--secondary);border-radius:7px;padding:9px 11px;background:var(--fill);border:1px solid transparent}
+.sensorChoice span{width:8px;height:8px;border:1px solid var(--hint);border-radius:50%}
+.sensorChoice:hover{background:var(--hover)}
+.sensorChoice[aria-pressed=true]{background:var(--accent-bg);border-color:var(--accent-edge);color:var(--ink)}
+.sensorChoice[aria-pressed=true] span{border-color:#d4ad00;background:var(--yellow)}
+@media(max-height:740px){
+  #monitorPanel{padding:16px;margin-top:58px}
+  .chart{padding:8px 11px}
+  .chart .spark{height:28px}
+  .chart small{left:11px;top:28px}
+  #charts{gap:7px}
+}

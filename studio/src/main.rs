@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod engine;
 mod export;
+mod monitor;
 mod queue;
 #[cfg(test)]
 mod tests;
@@ -279,6 +280,7 @@ fn main() {
     let worker = studio.clone();
     let app = tauri::Builder::default()
         .manage(studio.clone())
+        .manage(monitor::Control::default())
         .setup(move |app| {
             for j in &worker.lock().jobs {
                 for a in &j.spec.assets {
@@ -325,6 +327,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             snapshot,
+            monitor::set_monitor,
             ready,
             accelerators,
             configure,

@@ -11,6 +11,7 @@
 | `studio/src/engine.rs` | 模型与素材检查、H3 命令生成、引擎日志解析 |
 | `studio/src/queue.rs` | 队列持久化、进程管理、取消及失败重试 |
 | `studio/src/export.rs` | FFmpeg 参数、编解码、帧率转换和回退策略 |
+| `studio/src/monitor/`、`ui/monitor.js` | 后台采样线程、可选显卡驱动接口、标题栏和历史曲线 |
 | `studio/src/tests.rs`、`tests/helper.rs` | Rust 测试与替代引擎的测试进程 |
 | `studio/vendor/embed-resource/` | 基于 3.0.12 的本地补丁，移除依赖 vswhom 的 Visual Studio 查找回退，保留 RC 与 SDK 查找及原许可证 |
 
@@ -40,13 +41,27 @@ Linux 和 macOS 使用 `engine/h3-ncnn-vulkan` 与 `tools/media/ffmpeg`，也支
 
 ```powershell
 .\test.ps1
+.\test.ps1 -Monitor
 .\test.ps1 -Nvenc -OpticalFlow
 ```
 
 - 默认测试会构建一个独立的辅助进程，验证参数传递、进度、排队、取消、任务恢复和回退，无需 H3 权重。
+- `-Monitor` 增加只读硬件采样测试。单独查看读数可使用 `cargo test --release --locked --manifest-path studio/Cargo.toml -- hardware_monitor_live --ignored --nocapture`。
 - 提供 `tools/media/ffmpeg.exe` 后，会自动加入真实转码与重新导出测试。未提供时，脚本会明确跳过这两项。
 - `-Nvenc` 启用 NVIDIA 编码测试，包括 H.264 10 bit，部分显卡不支持此模式。`-OpticalFlow` 需要带 [fruc_vulkan](https://ffmpeg.org/ffmpeg-filters.html#fruc_005fvulkan) 的 FFmpeg，以及支持该扩展、NVENC 和 NVDEC 的驱动与显卡。
 - `desktop-test` 是内部 Windows 界面测试功能，依赖指定的虚拟桌面和独立测试目录。它会阻止真实 H3 生成任务执行。正式构建使用默认功能集。
+
+## 监控数据来源
+
+独立的 Rust 线程用 sysinfo 获取系统信息，不枚举每个进程。采样结果由 Tauri 事件推送到窗口。切换刷新间隔会唤醒等待中的线程并重新计算下次采样时间。悬停、打开面板和调整窗口只读取现有样本。
+
+| 平台 | 来源与限制 |
+| --- | --- |
+| Windows | 通过 GetSystemTimes 获取单处理器组 CPU 时间，PDH 获取磁盘吞吐。需要 GPU 回退时根据 DXGI 适配器标识匹配性能计数器，同一引擎按进程相加，再取繁忙程度最高的引擎 |
+| Windows、Linux | 依次尝试 NVIDIA NVML、AMD 的 Windows ADLX 或 Linux AMD SMI、Intel Level Zero Sysman。读取首个可用接口的第一块设备。按需加载系统驱动库，缺失时仍可运行 |
+| macOS | 使用 IOKit 读取驱动公开的 GPU 利用率，Apple Silicon 只显示统一内存。驱动未公开的传感器不会显示 |
+
+网络数据汇总系统报告的非回环接口，使用 VPN 或虚拟网卡时可能包含同一流量的多次转发。CPU 频率取系统报告的各核心最高值。硬件编解码利用率为设备级数据，会包含其他应用的负载。
 
 ## 数据与任务
 

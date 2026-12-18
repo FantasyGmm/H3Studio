@@ -31,7 +31,7 @@ jobs:
             runner: windows-2025
             target: x86_64-pc-windows-msvc
           - platform: macOS arm64
-            runner: macos-15
+            runner: macos-26
             target: aarch64-apple-darwin
     env:
       TARGET: ${{ matrix.target }}
@@ -78,7 +78,7 @@ jobs:
           export H3_TEST_HELPER="$helper"
           cargo +stable test --locked --release --target "$TARGET" --manifest-path studio/Cargo.toml -- \
             --include-ignored --skip real_encoders --skip export_queue_and_reuse \
-            --skip hardware_nvenc --skip hardware_optical_flow
+            --skip hardware_nvenc --skip hardware_optical_flow --skip hardware_monitor_live
 
       - name: Verify architecture and create package
         run: |

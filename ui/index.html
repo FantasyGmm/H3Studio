@@ -6,16 +6,21 @@
 <title>H3 Studio</title>
 <script src="theme.js"></script>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="monitor.css">
 <script defer src="icons.js"></script>
 <script defer src="wave.js"></script>
 <script defer src="export.js"></script>
+<script defer src="monitor.js"></script>
 <script defer src="app.js"></script>
 </head>
 <body>
 <header data-tauri-drag-region>
   <div class="brand" data-tauri-drag-region><svg viewBox="0 0 38 32"><path fill="#ffda23" d="M7 0H38L31 32H0Z"/><path d="M12 6h5l-1.7 7.5H22L23.7 6h5L24 26h-5l1.8-7.8H14L12.3 26h-5Z"/></svg>H3<span>Studio</span></div>
   <nav><button class="selected" id="create"><i data-i="create"></i>创作</button><button id="gallery"><i data-i="gallery"></i>作品库</button></nav>
-  <div class="spacer" data-tauri-drag-region></div>
+  <div class="spacer" id="meters" data-tauri-drag-region>
+    <button id="monitor" aria-label="硬件监控" aria-haspopup="dialog" hidden></button>
+    <div id="meterTip" role="tooltip" hidden></div>
+  </div>
   <button class="icon" id="theme" aria-label="切换主题"><i data-i="moon"></i><i data-i="sun"></i></button>
   <button class="icon" id="settings" title="设置" aria-label="设置"><i data-i="settings"></i></button>
   <div class="windows"><button id="min" title="最小化"><i data-i="minus"></i></button><button id="max" title="最大化"><i data-i="square"></i></button><button id="close" title="关闭"><i data-i="x"></i></button></div>
@@ -130,8 +135,21 @@
   <div class="exportBottom"><span id="exportStats"></span><button class="soft" data-close>取消</button><button class="primary" id="applyExport">应用</button></div>
 </dialog>
 <dialog id="prefs"><div class="heading"><h2>设置</h2><button class="icon" data-close><i data-i="x"></i></button></div>
+<div id="settingsTabs" class="tabs"><button id="pathsTab">引擎与路径</button><button id="monitorTab">硬件监控</button></div>
 <div id="paths"></div>
+<section id="monitorPrefs" hidden>
+  <label class="row">标题栏监控<input id="monitorEnabled" type="checkbox"></label>
+  <div id="monitorOptions">
+    <label class="row">刷新间隔<select id="monitorInterval"><option value="1000">1 秒</option><option value="2000">2 秒</option><option value="5000">5 秒</option><option value="10000">10 秒</option></select></label>
+    <div class="row monitorHead"><span>显示项目</span><button id="resetMeters" class="small">恢复默认</button></div>
+    <div id="meterChoices"></div>
+  </div>
+</section>
 <div class="actions"><span id="health" role="status"></span><button class="soft" data-close>取消</button><button class="primary" id="save">保存</button></div></dialog>
+<dialog id="monitorPanel" aria-labelledby="monitorTitle">
+  <div class="heading"><h2 id="monitorTitle">硬件监控</h2><span id="monitorRate"></span><button class="icon" id="tuneMeters" title="监控设置"><i data-i="settings"></i></button><button class="icon" data-close title="关闭"><i data-i="x"></i></button></div>
+  <div id="monitorDevices"></div><div id="charts"></div>
+</dialog>
 <dialog id="info"><div class="heading"><h2>任务详情</h2><button class="icon" data-close><i data-i="x"></i></button></div><div id="detail"></div><pre></pre></dialog>
 <dialog id="confirm"><h2>停止生成并退出？</h2><p>等待中的任务会保留，下次启动后可继续。</p><div class="actions"><button class="soft" data-close>返回</button><button class="primary" id="quit">停止并退出</button></div></dialog>
 <div id="toast" role="status" hidden></div>

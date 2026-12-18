@@ -20,6 +20,7 @@ const modes={t2va:'文生视频',fl2va:'关键帧',ref2va:'参考素材'};
 const labels={image:'图片',last:'尾帧',audio:'音频',video:'视频',lora:'LoRA'};
 const defaults={width:832,height:480,frames:124,steps:50,seed:'',rough:0,kv:6144,ram:'',vram:'',gpu:'',image_edge:2048,video_edge:768};
 const output=createExports();
+const hardware=createMonitor();
 let mode='t2va',sources={t2va:[],fl2va:[],ref2va:[]},loras=[];
 let state={jobs:[],paths:{},paused:false},selected=0,viewing=0,viewKey='',warned='',library=false;
 const presets=[
@@ -286,6 +287,7 @@ async function refresh(){
   const next=await invoke('snapshot');
   if(seq!==refreshVersion)return;
   state=next;
+  hardware.busy(state.jobs.some(j=>j.status==='running'||j.status==='stopping'));
   if(state.warning&&state.warning!==warned)toast(state.warning);
   warned=state.warning;
   const work=state.jobs.filter(active).reverse();
@@ -389,6 +391,7 @@ for(const node of [$('cards'),$('jobs')])node.onclick=async e=>{
 let prefs;
 click('settings',()=>{
   prefs={...state.paths};
+  hardware.prepare();
   $('paths').innerHTML=Object.entries({engine:'生成引擎',model:'模型目录',output:'输出目录'}).map(([k,label])=>
     '<label>'+label+'</label><div class="row"><input readonly id="path-'+k+'" value="'+esc(prefs[k])+'">'+btn('folder','选择'+label,'data-path="'+k+'"')+'</div>'
   ).join('');$('prefs').showModal();health()
@@ -397,10 +400,11 @@ $('paths').onclick=async e=>{
   const kind=e.target.closest('button')?.dataset.path;
   if(!kind)return;
   const [[p]=[]]=await invoke('pick',{kind,multiple:false});
-  if(p){prefs[kind]=$('path-'+kind).value=p;$('health').textContent=''}
+  if(p){prefs[kind]=$('path-'+kind).value=p;clearHealth()}
 };
 click('save',async()=>{
-  await invoke('configure',{paths:prefs});$('prefs').close();await refresh()
+  if(Object.keys(prefs).some(k=>prefs[k]!==state.paths[k]))await invoke('configure',{paths:prefs});
+  hardware.save();$('prefs').close();await refresh()
 });
 all('[data-close]').forEach(el=>el.onclick=()=>el.closest('dialog').close());
 click('min',()=>win.minimize());click('max',()=>win.toggleMaximize());
@@ -410,8 +414,18 @@ click('quit',()=>{quitting=true;win.close()});
 win.onCloseRequested(e=>{
   if(!quitting&&state.jobs.some(running)){e.preventDefault();if(!$('confirm').open)$('confirm').showModal()}
 });
+let healthRevision=0;
+function clearHealth(){
+  healthRevision++;
+  delete $('health').dataset.ready;
+  $('health').textContent=''
+}
 async function health(){
+  clearHealth();
+  const revision=healthRevision;
   const ready=await invoke('ready');
+  if(revision!==healthRevision)return;
+  $('health').dataset.ready=String(ready);
   $('health').textContent=ready?'引擎就绪':'请检查引擎与模型路径'
 }
 async function loop(){

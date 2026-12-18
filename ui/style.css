@@ -47,7 +47,9 @@ nav button.selected:after{content:"";position:absolute;bottom:0;left:4px;right:4
 #theme i{position:absolute;transition:transform .32s var(--ease),opacity .2s}
 :root[data-theme="light"] #theme [data-i="sun"],:root[data-theme="dark"] #theme [data-i="moon"]{opacity:0;transform:rotate(-65deg) scale(.42)}
 :root[data-theme="dark"] #theme svg{color:var(--yellow)}
-#health{margin-right:auto;color:var(--secondary);font-size:12px}
+#health{display:flex;align-items:center;gap:8px;margin-right:auto;color:var(--secondary);font-size:12px}
+#health[data-ready]::before{content:"";height:7px;width:7px;border-radius:50%;background:#36ac79;box-shadow:0 0 0 3px #36ac7914}
+#health[data-ready="false"]::before{background:#d89339;box-shadow:0 0 0 3px #d8933914}
 @media (prefers-reduced-motion:no-preference){
   :root,header,.panel,.submit,.tabs,.settingsPair button,.card,.slot,.media,#search{
     transition:background-color .2s,border-color .2s,color .16s;
