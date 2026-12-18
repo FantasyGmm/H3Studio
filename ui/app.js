@@ -287,7 +287,6 @@ async function refresh(){
   const next=await invoke('snapshot');
   if(seq!==refreshVersion)return;
   state=next;
-  hardware.busy(state.jobs.some(j=>j.status==='running'||j.status==='stopping'));
   if(state.warning&&state.warning!==warned)toast(state.warning);
   warned=state.warning;
   const work=state.jobs.filter(active).reverse();

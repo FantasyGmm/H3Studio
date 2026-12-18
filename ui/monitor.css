@@ -27,8 +27,7 @@
 #meterTip{position:fixed;top:58px;transform:translateX(-50%);white-space:pre-line;line-height:1.7;font-size:12px;padding:10px 14px;background:var(--surface);box-shadow:0 6px 25px #0002;border:1px solid var(--edge);border-radius:10px;z-index:10;pointer-events:none;font-variant-numeric:tabular-nums}
 #monitorPanel{margin:68px auto auto;width:min(746px,94vw);max-height:calc(100vh - 88px);padding:21px}
 #monitorPanel::backdrop{backdrop-filter:none;background:#10121640}
-#monitorRate{font-size:11px;background:var(--fill);padding:4px 8px;border-radius:6px;color:var(--secondary);margin:0 auto 0 12px}
-#tuneMeters{margin-right:7px}
+#tuneMeters{margin:0 7px 0 auto}
 #monitorDevices{color:var(--secondary);font-size:12px;margin:8px 0 17px}
 #charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .chart{border-radius:10px;background:var(--fill);padding:11px 13px;position:relative}

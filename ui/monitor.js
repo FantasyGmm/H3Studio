@@ -14,7 +14,7 @@ function createMonitor(){
   const selected=Array.isArray(saved?.keys)?[...new Set(saved.keys.filter(k=>Object.keys(names).includes(k)))]:[];
   let options={enabled:saved?.enabled!==false,interval:[1000,2000,5000,10000].includes(saved?.interval)?saved.interval:2000,keys:selected.length?selected:defaults};
   const bar=$('monitor'),tip=$('meterTip'),panel=$('monitorPanel'),enabled=$('monitorEnabled');
-  let data={},history=[],latest,hover='',busy=false,ready=false,interval=0;
+  let data={},history=[],latest,hover='',ready=false,interval=0;
   let draft=new Set(),visibleKeys='',tipTimer;
   const format=(v,d=0)=>Number(v.toFixed(d)).toString();
   function speed(x){
@@ -94,7 +94,6 @@ function createMonitor(){
   }
   function renderPanel(){
     $('monitorDevices').textContent=[latest.processor,latest.gpu.source?[latest.gpu.name,latest.gpu.source].filter(Boolean).join(' · '):''].filter(Boolean).join('　/　');
-    $('monitorRate').textContent=(interval/1000)+' 秒';
     $('charts').innerHTML=Object.entries(data).map(([k,m])=>
       '<div class="chart" data-level="'+m.level+'"><div><span>'+m.label+'</span><b>'+m.text+'</b></div>'+curve(k,true)+
       (k==='ram'||k==='vram'?'<small>'+m.detail+'</small>':'')+'</div>').join('')
@@ -165,16 +164,14 @@ function createMonitor(){
   $('pathsTab').onclick=()=>selectTab(false);
   $('tuneMeters').onclick=()=>{panel.close();$('settings').click();selectTab(true)};
   function update(){
-    const next=options.enabled?Math.max(options.interval,busy?5000:0):0;
+    const next=options.enabled?options.interval:0;
     if(!ready||next===interval)return;
     interval=next;
     invoke('set_monitor',{interval}).catch(err=>{interval=0;console.error(err)});
     if(!interval){history=[];hideTip();bar.hidden=true}
-    if(panel.open)renderPanel()
   }
   window.__TAURI__.event.listen('hardware-sample',receive).then(()=>{ready=true;update()}).catch(console.error);
   return {
-    busy(value){busy=value;update()},
     prepare(){
       enabled.checked=options.enabled;$('monitorInterval').value=options.interval;
       draft=new Set(options.keys);selectTab(false);hideTip()
