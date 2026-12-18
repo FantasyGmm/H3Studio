@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>H3 Studio</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="icons.js"></script>
+<script defer src="wave.js"></script>
+<script defer src="export.js"></script>
+<script defer src="app.js"></script>
+</head>
+<body>
+<header data-tauri-drag-region>
+  <div class="brand" data-tauri-drag-region><svg viewBox="0 0 38 32"><path fill="#ffda23" d="M7 0H38L31 32H0Z"/><path d="M12 6h5l-1.7 7.5H22L23.7 6h5L24 26h-5l1.8-7.8H14L12.3 26h-5Z"/></svg>H3<span>Studio</span></div>
+  <nav><button class="selected" id="create"><i data-i="create"></i>创作</button><button id="gallery"><i data-i="gallery"></i>作品库</button></nav>
+  <div class="spacer" data-tauri-drag-region></div>
+  <button id="engine" title="引擎与路径"><span class="light"></span><span id="health">H3 NCNN</span></button>
+  <button class="icon" id="settings" title="设置"><i data-i="settings"></i></button>
+  <div class="windows"><button id="min" title="最小化"><i data-i="minus"></i></button><button id="max" title="最大化"><i data-i="square"></i></button><button id="close" title="关闭"><i data-i="x"></i></button></div>
+</header>
+<main>
+  <section class="panel editor">
+    <div class="scroll">
+      <div class="tabs" id="modes">
+        <button data-mode="t2va" class="selected"><i data-i="type"></i>文生视频</button>
+        <button data-mode="fl2va"><i data-i="frames"></i>关键帧</button>
+        <button data-mode="ref2va"><i data-i="assets"></i>参考素材</button>
+      </div>
+      <div id="assets"></div>
+      <div class="heading"><label for="prompt">提示词</label><button class="icon" id="resetPrompt" title="清空提示词"><i data-i="trash"></i></button></div>
+      <div class="prompt"><textarea id="prompt" maxlength="8000" placeholder="描述画面、镜头运动与声音…" spellcheck="false"></textarea><div class="counter" id="count">0 / 8000</div></div>
+      <div class="rule"></div>
+      <div class="heading"><h2>画面设置</h2><button class="icon" id="reset" title="恢复默认参数"><i data-i="reset"></i></button></div>
+      <div id="ratios"></div>
+      <div class="size row">
+        <select id="size" aria-label="分辨率"></select>
+        <input type="number" id="width" step="32" min="32" max="4096" aria-label="宽度">
+        <button id="flip" class="icon" title="交换宽高"><i data-i="flip"></i></button>
+        <input type="number" id="height" step="32" min="32" max="4096" aria-label="高度">
+      </div>
+      <div class="row duration"><label id="durationLabel" for="frames">时长</label><span id="frameCount"></span><b id="seconds"></b></div>
+      <input aria-label="视频帧数" type="range" min="22" max="345" step="17" value="124" id="frames">
+      <div class="cols">
+        <label>采样点<input id="steps" type="number" min="2" max="1000" placeholder="自动"></label>
+        <label>随机种子<div class="field"><input id="seed" type="number" min="0" max="9007199254740991" placeholder="随机"><button class="icon" type="button" id="random" title="随机种子"><i data-i="dice"></i></button></div></label>
+      </div>
+    </div>
+    <div class="submit">
+      <div class="settingsPair">
+        <button id="advancedButton" aria-haspopup="dialog" aria-controls="advanced"><i data-i="sliders"></i>高级设置<i data-i="chevron"></i><span id="advancedText"></span></button>
+        <button id="outputButton" aria-haspopup="dialog" aria-controls="exportDialog"><i data-i="export"></i>导出设置<i data-i="chevron"></i><span id="outputText"></span></button>
+      </div>
+      <button id="generate" class="primary" title="Ctrl + Enter"><i data-i="spark"></i><span>生成视频</span><i data-i="arrow"></i></button>
+    </div>
+  </section>
+  <section id="right">
+    <div id="stage">
+      <canvas id="wave"></canvas>
+      <img id="draft" hidden alt="">
+      <video id="player" hidden controls playsinline preload="metadata"></video>
+      <div class="stageTop"><span><i data-i="view"></i><span id="viewTitle">预览</span></span><span class="meta" id="dimensions"></span></div>
+      <div class="viewfinder"><i></i><i></i><i></i><i></i></div>
+      <div id="stageFoot"><span id="time"></span><span class="stripes"></span></div>
+      <div id="progress" hidden></div>
+      <div id="fallback" hidden><button class="soft" id="external">使用系统播放器打开</button></div>
+    </div>
+    <section class="panel queue">
+      <div class="heading"><h2><i data-i="queue"></i>生成队列 <span id="qty">0</span></h2>
+        <div class="row"><button id="pause" class="small"></button><button class="icon" id="open" title="打开输出目录"><i data-i="folder"></i></button><button class="icon" id="clean" title="清除失败及已取消的记录"><i data-i="broom"></i></button></div>
+      </div>
+      <div id="jobs"></div>
+    </section>
+  </section>
+</main>
+<section id="library" hidden><div class="heading"><h1>作品库 <span id="total"></span></h1><div class="row"><input type="search" id="search" placeholder="搜索提示词"><button class="soft" id="libraryOpen"><i data-i="folder"></i>输出目录</button></div></div><div id="cards"></div></section>
+<dialog id="advanced" aria-labelledby="advancedTitle">
+  <div class="heading"><h2 id="advancedTitle">高级设置</h2><button class="icon" aria-label="关闭" data-close><i data-i="x"></i></button></div>
+  <div class="cols">
+    <label>GPU 编号<input type="number" id="gpu" placeholder="自动" min="0" max="2147483647"></label>
+    <label>粗略模式<select id="rough"><option value="0">0 · 精确</option><option value="1">1 · 复用文本</option><option value="2">2 · 交替复用</option><option value="3">3 · 固定复用</option></select></label>
+    <label>内存上限 · MiB<input type="number" id="ram" min="0" max="4294967295" placeholder="自动"></label>
+    <label>显存上限 · MiB<input type="number" id="vram" min="0" max="4294967295" placeholder="自动"></label>
+    <label>K/V 缓存 · MiB<input id="kv" type="number" min="1" max="4294967295" required></label>
+    <div class="row live"><label for="live">逐步预览</label><input id="live" type="checkbox"></div>
+    <label class="refOnly">图片短边 · px<input id="image_edge" type="number" min="32" max="4096" required></label>
+    <label class="refOnly">视频短边 · px<input id="video_edge" type="number" min="32" max="768" required></label>
+  </div>
+  <div class="heading loraHeading"><h2>LoRA</h2><button class="sub" id="lora"><i data-i="plus"></i>添加</button></div>
+  <div id="loras"></div>
+  <output id="memory"></output>
+  <div class="exportBottom"><button class="soft" id="estimate"><i data-i="chip"></i>估算内存</button><button class="soft" data-close>取消</button><button class="primary" id="applyAdvanced">应用</button></div>
+</dialog>
+<dialog id="exportDialog" aria-labelledby="exportTitle">
+  <div class="heading"><h2 id="exportTitle">导出设置</h2><button class="icon" aria-label="关闭" data-close><i data-i="x"></i></button></div>
+  <div class="tabs encoderSwitch" role="group" aria-label="编码方式">
+    <button id="cpu" aria-pressed="true"><i data-i="chip"></i>软件编码 · CPU</button>
+    <button id="nvenc" aria-pressed="false"><i data-i="gpu"></i>硬件编码 · NVENC</button>
+  </div>
+  <div class="cols">
+    <label>封装格式<select id="format">
+      <option value="mp4">MP4</option><option value="mov">MOV</option><option value="mkv">MKV</option>
+      <option value="webm">WebM</option><option value="avi">AVI</option><option value="ts">MPEG-TS</option>
+    </select></label>
+    <label>视频编码<select id="codec"></select></label>
+    <label>输出帧率 · FPS<div class="rate"><select id="fps"></select><input type="number" min="1" max="120" step="0.001" id="customFps" aria-label="自定义帧率" required hidden></div></label>
+    <div><label for="motion">帧率转换</label><div class="rate">
+      <select id="motion"><option value="off">常规 · 重复或丢帧</option><option value="cpu">CPU · 运动补偿</option><option value="nvidia">GPU · NVIDIA 光流</option><option value="amd">GPU · AMD AMF 2×</option></select>
+      <select id="flowQuality" aria-label="光流质量" title="光流质量" hidden><option value="fast">快速</option><option value="medium">均衡</option><option value="slow">精细</option></select>
+    </div></div>
+  </div>
+  <div id="tuning">
+    <div class="cols">
+      <label>码率控制<select id="rc"></select></label>
+      <label><span id="qualityLabel">质量 · CRF</span><input type="number" required min="0" max="51" id="quality"></label>
+      <label>视频码率 · kbps<input type="number" min="100" max="500000" id="bitrate" required></label>
+      <label>编码预设<select id="speed"></select></label>
+      <label>最大关键帧间隔 · 帧<input type="number" min="1" max="2000" placeholder="自动" id="gop"></label>
+      <label>ProRes 规格<select id="profile"><option value="0">422 Proxy</option><option value="1">422 LT</option><option value="2">422</option><option value="3">422 HQ</option></select></label>
+      <label>像素格式<select id="depth"></select></label>
+      <label>音频<select id="audio"></select></label>
+    </div>
+    <div class="exportSwitches">
+      <div class="row live"><label for="keep">保留 H3 无损母片</label><input type="checkbox" id="keep"></div>
+      <div class="row live" hidden><label for="nvdec">NVDEC 硬件解码</label><input type="checkbox" id="nvdec"></div>
+      <div class="row live" hidden><label for="cpuFallback">硬件失败时回退 CPU</label><input type="checkbox" id="cpuFallback"></div>
+    </div>
+  </div>
+  <div class="exportBottom"><span id="exportStats"></span><button class="soft" data-close>取消</button><button class="primary" id="applyExport">应用</button></div>
+</dialog>
+<dialog id="prefs"><div class="heading"><h2>设置</h2><button class="icon" data-close><i data-i="x"></i></button></div>
+<div id="paths"></div>
+<div class="actions"><button class="soft" data-close>取消</button><button class="primary" id="save">保存</button></div></dialog>
+<dialog id="info"><div class="heading"><h2>任务详情</h2><button class="icon" data-close><i data-i="x"></i></button></div><div id="detail"></div><pre></pre></dialog>
+<dialog id="confirm"><h2>停止生成并退出？</h2><p>等待中的任务会保留，下次启动后可继续。</p><div class="actions"><button class="soft" data-close>返回</button><button class="primary" id="quit">停止并退出</button></div></dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>

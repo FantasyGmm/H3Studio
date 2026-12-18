@@ -1,0 +1,27 @@
+/tools/
+/work/
+/engine/
+/data/
+/build/
+/models/
+/studio/gen/
+/H3 Studio.exe
+/studio/target/
+/target/
+/.vs/
+/.vscode/
+/.idea/
+*.pdb
+*.log
+*.tmp
+*.exe
+*.dll
+*.safetensors
+*.gguf
+*.bin
+*.key
+*.pem
+.env
+.env.*
+Thumbs.db
+.DS_Store

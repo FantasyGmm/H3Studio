@@ -1,0 +1,340 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod engine;
+mod export;
+mod queue;
+#[cfg(test)]
+mod tests;
+use engine::*;
+use queue::Studio;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::Arc,
+    thread,
+};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+type Shared<'a> = tauri::State<'a, Arc<Studio>>;
+
+#[tauri::command]
+fn snapshot(studio: Shared<'_>) -> queue::State {
+    studio.lock().clone()
+}
+#[tauri::command]
+fn ready(studio: Shared<'_>) -> bool {
+    studio.lock().paths.check().is_ok()
+}
+// Presence checks avoid opening a GPU session at startup. FFmpeg still checks the
+// device, driver and selected codec when a task actually runs.
+#[tauri::command]
+fn accelerators() -> serde_json::Value {
+    let installed = |dll: &str| {
+        if cfg!(windows) {
+            std::env::var_os("SystemRoot")
+                .is_some_and(|p| PathBuf::from(p).join("System32").join(dll).is_file())
+        } else {
+            cfg!(target_os = "linux")
+        }
+    };
+    serde_json::json!({
+        "nvidia":installed("nvofapi64.dll"),
+        "amd":installed("amfrt64.dll"),
+        "nvdec":installed("nvcuda.dll"),
+        "nvenc":installed("nvEncodeAPI64.dll")
+    })
+}
+#[tauri::command]
+fn configure(studio: Shared<'_>, paths: Paths) -> Res<()> {
+    studio.set_paths(paths)
+}
+#[tauri::command]
+fn add(studio: Shared<'_>, spec: Spec) -> Res<u64> {
+    studio.enqueue(spec)
+}
+#[tauri::command]
+fn reexport(studio: Shared<'_>, id: u64, format: String, options: export::Export) -> Res<u64> {
+    studio.reexport(id, format, options)
+}
+#[tauri::command]
+fn action(studio: Shared<'_>, op: String, id: u64) -> Res<()> {
+    studio.action(&op, id)
+}
+#[tauri::command]
+fn log_text(studio: Shared<'_>, id: u64) -> String {
+    let bytes = fs::read(studio.log(id)).unwrap_or_default();
+    String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(65536)..]).to_string()
+}
+
+#[tauri::command]
+async fn pick(app: AppHandle, kind: String, multiple: bool) -> Res<Vec<(PathBuf, bool)>> {
+    let picker = rfd::AsyncFileDialog::new();
+    let picked = match kind.as_str() {
+        "model" | "output" => picker.pick_folder().await.into_iter().collect(),
+        "engine" => picker.pick_file().await.into_iter().collect(),
+        _ => {
+            let ext = filters(&kind);
+            if ext.is_empty() {
+                return Err("无效的素材类型".into());
+            }
+            let picker = picker.add_filter(ext.join(", "), ext);
+            if multiple {
+                picker.pick_files().await.unwrap_or_default()
+            } else {
+                picker.pick_file().await.into_iter().collect()
+            }
+        }
+    };
+    let paths: Vec<_> = picked.iter().map(|f| f.path().to_path_buf()).collect();
+    if matches!(kind.as_str(), "image" | "last") {
+        for p in &paths {
+            grant_image(&app, p);
+        }
+    }
+    Ok(paths
+        .into_iter()
+        .map(|p| {
+            let audio = kind == "video" && embedded_audio(&p);
+            (p, audio)
+        })
+        .collect())
+}
+fn grant_image(app: &AppHandle, p: &Path) {
+    if filters("image").contains(&extension(p).as_str()) && p.is_file() {
+        let _ = app.asset_protocol_scope().allow_file(p);
+    }
+}
+#[tauri::command]
+fn media(app: AppHandle, studio: Shared<'_>, id: u64, frame: bool) -> Res<PathBuf> {
+    let state = studio.lock();
+    let j = state.jobs.iter().find(|j| j.id == id).ok_or("没有该任务")?;
+    let path = if frame {
+        j.preview.clone().ok_or("预览已更新")?
+    } else if j.status == "done" {
+        j.output.clone()
+    } else {
+        return Err("视频尚未完成".into());
+    };
+    if !path.is_file() {
+        return Err("文件已移动或删除".into());
+    }
+    if !(export::CONTAINERS.contains(&extension(&path).as_str())
+        || frame && extension(&path) == "png")
+    {
+        return Err("格式不支持".into());
+    }
+    app.asset_protocol_scope()
+        .allow_file(&path)
+        .map_err(|e| e.to_string())?;
+    Ok(path)
+}
+#[tauri::command]
+fn reveal(studio: Shared<'_>, id: u64, play: bool) -> Res<()> {
+    let state = studio.lock();
+    let path = if id == 0 && !play {
+        state.paths.output.clone()
+    } else {
+        let j = state
+            .jobs
+            .iter()
+            .find(|j| j.id == id && j.status == "done")
+            .ok_or("文件不存在")?;
+        if play {
+            if !export::CONTAINERS.contains(&extension(&j.output).as_str()) {
+                return Err("格式不支持".into());
+            }
+            j.output.clone()
+        } else {
+            j.paths.output.clone()
+        }
+    };
+    if !path.is_absolute() || !path.exists() {
+        return Err("文件已移动或删除".into());
+    }
+    let opener = if cfg!(windows) {
+        "explorer.exe"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    Command::new(opener)
+        .arg(path)
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+#[tauri::command]
+async fn estimate(studio: Shared<'_>, spec: Spec) -> Res<Progress> {
+    spec.validate()?;
+    let paths = studio.lock().paths.clone();
+    paths.check()?;
+    let cache = studio.data.join("cache");
+    tauri::async_runtime::spawn_blocking(move || {
+        let output = cache.join(format!("estimate.{}", spec.engine_format()));
+        let result = spec
+            .command(&paths, &output, &cache, None)
+            .arg("--estimate-memory")
+            .output()
+            .map_err(|e| e.to_string())?;
+        let log = String::from_utf8_lossy(&result.stderr);
+        let mut progress = Progress::default();
+        for l in log.lines() {
+            progress.read(l);
+        }
+        if !result.status.success() || progress.peak.is_empty() {
+            return Err(log.lines().last().unwrap_or("估算失败").to_owned());
+        }
+        Ok(progress)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+fn project() -> PathBuf {
+    let exe = std::env::current_exe().unwrap();
+    let dir = exe.parent().unwrap();
+    if matches!(
+        dir.file_name().and_then(|n| n.to_str()),
+        Some("debug" | "release")
+    ) && dir.join("../../studio/Cargo.toml").is_file()
+    {
+        return dir.parent().unwrap().parent().unwrap().to_path_buf();
+    }
+    dir.to_path_buf()
+}
+
+// Only the opt-in Windows QA binary can move its own hidden window. It never switches desktops.
+#[cfg(all(windows, feature = "desktop-test"))]
+fn desktop_two(window: &tauri::WebviewWindow, data: &Path) -> windows::core::Result<()> {
+    use windows::{
+        core::GUID,
+        Win32::{
+            System::Com::{CoCreateInstance, CLSCTX_ALL},
+            UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager},
+        },
+    };
+    let target = GUID::from_u128(
+        u128::from_str_radix(
+            &std::env::var("H3_TEST_DESKTOP").unwrap().replace("-", ""),
+            16,
+        )
+        .unwrap(),
+    );
+    unsafe {
+        let manager: IVirtualDesktopManager =
+            CoCreateInstance(&VirtualDesktopManager, None, CLSCTX_ALL)?;
+        let hwnd = window.hwnd().unwrap();
+        use windows::Win32::{
+            Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK},
+            UI::WindowsAndMessaging::*,
+        };
+        // Explorer only tracks registered top-level windows. Keep this one cloaked,
+        // outside every monitor, without activating it, while Explorer registers it.
+        let cloak = 1u32;
+        DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, (&cloak as *const u32).cast(), 4)?;
+        SetWindowPos(
+            hwnd,
+            None,
+            -29000,
+            -29000,
+            0,
+            0,
+            SWP_NOACTIVATE | SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW,
+        )?;
+        manager.MoveWindowToDesktop(hwnd, &target)?;
+        let actual = manager.GetWindowDesktopId(hwnd)?;
+        let _ = fs::write(
+            data.join("desktop.txt"),
+            format!("{actual:?} matched={}", actual == target),
+        );
+    }
+    Ok(())
+}
+fn main() {
+    let root = project();
+    let testing = cfg!(feature = "desktop-test");
+    let data = root.join(if testing { "work/qa" } else { "data" });
+    for folder in ["logs", "cache", "webview", "tmp", "output"] {
+        fs::create_dir_all(data.join(folder)).unwrap();
+    }
+    let instance = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(data.join("instance.lock"))
+        .unwrap();
+    if instance.try_lock().is_err() {
+        return;
+    }
+    for k in ["TMP", "TEMP", "TMPDIR"] {
+        std::env::set_var(k, data.join("tmp"));
+    }
+    let studio = Studio::load(&root, data.clone());
+    let worker = studio.clone();
+    let app = tauri::Builder::default()
+        .manage(studio.clone())
+        .setup(move |app| {
+            for j in &worker.lock().jobs {
+                for a in &j.spec.assets {
+                    grant_image(app.handle(), &a.path);
+                }
+            }
+            let builder =
+                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                    .title("H3 Studio")
+                    .inner_size(1280., 820.)
+                    .min_inner_size(960., 660.)
+                    .center()
+                    .decorations(false)
+                    .shadow(true)
+                    .data_directory(data.join("webview"))
+                    .visible(!testing)
+                    .focused(!testing);
+            let window = builder.build()?;
+            #[cfg(all(windows, feature = "desktop-test"))]
+            {
+                let test_window = window.clone();
+                thread::spawn(move || {
+                    for _ in 0..12 {
+                        thread::sleep(std::time::Duration::from_millis(350));
+                        let win = test_window.clone();
+                        let dir = data.clone();
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        let _ = test_window.run_on_main_thread(move || {
+                            let result = desktop_two(&win, &dir);
+                            if let Err(e) = &result {
+                                let _ = fs::write(dir.join("desktop-error.txt"), e.to_string());
+                            }
+                            let _ = tx.send(result.is_ok());
+                        });
+                        if rx.recv().unwrap_or(true) {
+                            break;
+                        }
+                    }
+                });
+            }
+            let _ = window;
+            thread::spawn(move || worker.run());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            snapshot,
+            ready,
+            accelerators,
+            configure,
+            add,
+            reexport,
+            action,
+            log_text,
+            pick,
+            media,
+            reveal,
+            estimate
+        ])
+        .build(tauri::generate_context!())
+        .expect("H3 Studio 无法初始化");
+    app.run(move |_, event| {
+        if let tauri::RunEvent::Exit = event {
+            studio.close();
+        }
+    });
+}
