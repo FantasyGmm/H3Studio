@@ -37,6 +37,8 @@ Linux 和 macOS 使用 `engine/h3-ncnn-vulkan` 与 `tools/media/ffmpeg`，也支
 
 每个平台检查前端脚本，编译发布版并用辅助进程运行后端测试。CI 不下载模型，也不运行依赖 FFmpeg 或显卡的测试。[打包脚本](../ci/package.py) 检查 Windows 可执行文件架构和 ZIP 完整性，或检查 macOS 架构、本地签名和 DMG 完整性。构建摘要列出 SHA-256，产物保留 30 天。
 
+为减少 Apple Silicon 运行器排队导致的构建取消，自动构建使用 Intel Mac 交叉编译 arm64 应用和测试程序，在 Intel Mac 上运行同一套后端测试。打包时用 `lipo` 核实应用架构。手动构建时可勾选 `Build and test on Apple Silicon` 直接在 Apple Silicon 上编译和运行测试。
+
 ## Windows 测试
 
 ```powershell

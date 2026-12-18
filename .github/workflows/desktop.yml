@@ -7,6 +7,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      native_mac:
+        description: Build and test on Apple Silicon
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -31,7 +36,8 @@ jobs:
             runner: windows-2025
             target: x86_64-pc-windows-msvc
           - platform: macOS arm64
-            runner: macos-26
+            # Keep automatic builds independent of the Apple Silicon runner queue.
+            runner: ${{ inputs.native_mac && 'macos-26' || 'macos-26-intel' }}
             target: aarch64-apple-darwin
     env:
       TARGET: ${{ matrix.target }}
@@ -59,9 +65,9 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             studio/target
-          key: desktop-v1-${{ matrix.target }}-${{ steps.rust.outputs.version }}-${{ hashFiles('studio/Cargo.lock', 'studio/Cargo.toml', 'studio/vendor/**') }}
+          key: desktop-v1-${{ matrix.target }}-${{ steps.rust.outputs.version }}-${{ runner.arch }}-${{ hashFiles('studio/Cargo.lock', 'studio/Cargo.toml', 'studio/vendor/**') }}
           restore-keys: |
-            desktop-v1-${{ matrix.target }}-${{ steps.rust.outputs.version }}-
+            desktop-v1-${{ matrix.target }}-${{ steps.rust.outputs.version }}-${{ runner.arch }}-
 
       - name: Check frontend and build release
         run: |
@@ -71,12 +77,18 @@ jobs:
       - name: Test GUI backend without a model or GPU
         run: |
           helper="$PWD/queue-helper"
+          test_target="$TARGET"
           if [[ "$RUNNER_OS" == Windows ]]; then
             helper="$(cygpath -m "$PWD")/queue-helper.exe"
+          elif [[ "$RUNNER_ARCH" == X64 ]]; then
+            # An Intel Mac can link arm64 tests but can only run the host suite.
+            cargo +stable test --locked --release --no-run --target "$TARGET" --manifest-path studio/Cargo.toml
+            test_target=x86_64-apple-darwin
           fi
-          rustc +stable --edition=2021 --target "$TARGET" tests/helper.rs -o "$helper"
+          echo "Package target $TARGET, test target $test_target" >> "$GITHUB_STEP_SUMMARY"
+          rustc +stable --edition=2021 --target "$test_target" tests/helper.rs -o "$helper"
           export H3_TEST_HELPER="$helper"
-          cargo +stable test --locked --release --target "$TARGET" --manifest-path studio/Cargo.toml -- \
+          cargo +stable test --locked --release --target "$test_target" --manifest-path studio/Cargo.toml -- \
             --include-ignored --skip real_encoders --skip export_queue_and_reuse \
             --skip hardware_nvenc --skip hardware_optical_flow --skip hardware_monitor_live
 
