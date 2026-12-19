@@ -232,7 +232,7 @@ pre{font-size:12px;background:var(--log);color:#e5e8ec;max-height:38vh;overflow:
 .settingsPair span{grid-column:1/-1;color:var(--secondary);font-size:11px;font-weight:500;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis}
 .settingsPair button:hover{background:var(--hover)}
 .settingsPair button:hover span{color:var(--ink)}
-#advanced,#exportDialog{width:min(536px,90vw);max-height:94vh}
+#advanced{width:min(536px,90vw);max-height:94vh}
 #advanced .cols{gap:17px 18px;margin:21px 0}
 #advanced .live{align-self:end;margin:0;height:38px;padding:0 6px}
 #advancedTabs{grid-template-columns:repeat(auto-fit,minmax(116px,1fr));margin:15px 0 5px}
@@ -272,68 +272,65 @@ pre{font-size:12px;background:var(--log);color:#e5e8ec;max-height:38vh;overflow:
 #estimate{margin-right:auto}
 #memory:empty{display:none}
 #loras{max-height:160px;overflow-y:auto}
-.encoderSwitch{grid-template-columns:1fr 1fr;margin-top:16px}
-#exportDialog .cols{gap:16px 18px;margin:18px 0}
-#exportDialog .rate{display:flex;gap:6px}
 #paths #mcpRow{margin:20px 0 0;gap:14px}
 #paths #mcpRow label{flex:1;margin:0}
 #paths #mcpRow input{flex:none}
-#exportDialog #flowQuality{flex:0 0 72px}
-.exportSwitches{display:grid;grid-template-columns:1fr 1fr;column-gap:18px}
-.exportSwitches:not(:has(.live:not([hidden]) ~ .live:not([hidden]))){grid-template-columns:1fr}
-#exportDialog .rate input{margin-top:9px}
-#exportDialog select:disabled{color:var(--secondary);cursor:default}
-#exportDialog .live{margin:8px 0 0}
-@media(max-height:740px){
-  dialog#exportDialog{padding:14px 20px}
-  dialog#exportDialog .cols{margin:10px 0;gap:8px 16px}
-  dialog#exportDialog .cols label>input,dialog#exportDialog .cols select,dialog#exportDialog .rate input{margin-top:4px;height:31px}
-  #exportDialog .exportBottom{margin-top:10px;padding-top:10px}
+#exportDialog{
+  --row-gap:14px;--section-gap:22px;--field-height:37px;--label-gap:7px;
+  width:min(876px,94vw);max-height:94vh;overflow:hidden
 }
-#exportDialog .heading{gap:6px}
+#exportDialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto}
+#exportDialog .heading{gap:6px;padding-bottom:16px;border-bottom:1px solid var(--line)}
 #exportDialog .wide{grid-column:1/-1}
-#exportDialog #probeStatus{margin-left:auto;color:var(--secondary);font-size:11px;max-width:39%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
-#exportDialog #softwareOnly{display:flex;gap:5px;align-items:center;white-space:nowrap;font-size:12px}
+#probeStatus{margin-left:auto;color:var(--secondary);font-size:12px;max-width:42%;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#softwareOnly{display:flex;gap:5px;align-items:center;white-space:nowrap;font-size:12px}
 #softwareOnly svg{width:14px;height:14px}
-#exportBase,#frameSettings{border-bottom:1px solid var(--line);padding-bottom:14px}
-#exportDialog #codecPanel,#exportDialog #effectsPanel{animation:mediaIn .18s ease-out}
-@keyframes mediaIn{from{opacity:.45;transform:translateY(3px)}}
-#exportDialog #reprobe:disabled svg{animation:mediaSpin 1.2s linear infinite}
+#reprobe:disabled svg{animation:mediaSpin 1.2s linear infinite}
 @keyframes mediaSpin{to{transform:rotate(360deg)}}
-#exportDialog .cols>*{min-width:0}
-#exportDialog #motion{min-width:0}
-/* Reserve the same parameter area for both tabs. Only the form scrolls. */
-#exportDialog[open]{
-  display:grid;grid-template-rows:auto auto minmax(0,1fr) auto auto;
-  height:min(704px,94vh);overflow:hidden
-}
+/* One scrollable form keeps both groups and the output summary in view. */
 #exportBody{
-  min-height:0;overflow:auto;overscroll-behavior:contain;
-  margin:0 -12px;padding:0 2px;scrollbar-gutter:stable both-edges
+  min-height:0;overflow:auto;overscroll-behavior:contain;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  margin:0 -12px;padding:18px 2px;scrollbar-gutter:stable both-edges
 }
-#exportDialog .exportBottom{background:var(--surface)}
-@media(max-height:839px){
-  #exportDialog .encoderSwitch{margin-top:12px}
-  #exportDialog .cols{margin:13px 0;gap:12px 18px}
-  #exportDialog .cols label>input,#exportDialog .cols select,#exportDialog .rate input{margin-top:6px;height:36px}
-  #exportDialog .exportBottom{margin-top:12px;padding-top:12px}
-}
-#exportDialog #tuning{margin-top:0}
-#exportDialog #codecPanel .cols:nth-child(2){margin-bottom:12px}
-.exportBottom{display:flex;align-items:center;gap:9px;border-top:1px solid var(--line);margin-top:18px;padding-top:18px}
+#exportBody>section{min-width:0;display:flex;flex-direction:column;gap:var(--row-gap)}
+#exportBody h3{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:650;margin:0}
+#exportBody h3 svg{width:17px;height:17px;color:var(--running)}
+#codecPanel{padding-right:var(--section-gap)}
+#effectsPanel{padding-left:var(--section-gap);border-left:1px solid var(--line)}
+#exportBody:has(#effectsPanel[hidden]) #codecPanel{grid-column:1/-1;padding-right:0}
+#exportBody .cols{gap:var(--row-gap) 14px;margin:0}
+#exportBody .cols>*{min-width:0}
+#exportBody .cols label{display:flex;flex-direction:column;gap:var(--label-gap);line-height:18px}
+#exportBody .cols input,#exportBody .cols select{margin:0;height:var(--field-height)}
+#exportBody select:disabled{color:var(--secondary);cursor:default}
+#effectsPanel .cols:not(:has(>label:not([hidden]))){display:none}
+#effectsPanel .cols:has(>label[hidden]){grid-template-columns:1fr}
+.exportSwitches{display:flex;align-items:center;gap:14px 34px;flex-wrap:wrap;padding:15px 0;border-top:1px solid var(--line)}
+.exportSwitches:not(:has(.live:not([hidden]))){display:none}
+.exportSwitches .live{gap:12px;margin:0}
+.exportBottom{display:flex;align-items:center;gap:9px;border-top:1px solid var(--line);padding-top:16px}
 #exportStats{margin-right:auto;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+@media(max-height:740px){
+  #exportDialog{--row-gap:10px;--field-height:34px;--label-gap:5px;padding:16px 22px}
+  #exportDialog .heading{padding-bottom:11px}
+  #exportBody{padding-block:13px}
+  .exportSwitches{padding:12px 0}
+  .exportBottom{padding-top:12px}
+}
+@media(max-width:830px){
+  #exportDialog{width:min(536px,94vw)}
+  #exportBody{grid-template-columns:1fr;row-gap:16px}
+  #codecPanel{padding-right:0}
+  #effectsPanel{padding:16px 0 0;border-left:0;border-top:1px solid var(--line)}
+  .exportSwitches{column-gap:20px}
+}
 .card .row{gap:3px}
 .card .row small{font-size:11px}
 .exportMeta{font-size:12px;color:var(--muted);margin:7px 2px 0}
 @media(max-height:735px){
-#advanced,#exportDialog{padding:19px 22px}
+#advanced{padding:19px 22px}
 .settingsPair button{padding:8px 9px}
 .settingsPair{margin-bottom:9px}
 #advanced .cols{gap:12px 16px;margin:14px 0}
 #loras{max-height:102px}
-.encoderSwitch{margin-top:10px}
-.encoderSwitch button{height:32px}
-#exportDialog .cols{margin:13px 0;gap:11px 16px}
-#exportDialog .cols label>input,#exportDialog .cols select,#exportDialog .rate input{margin-top:5px;height:34px}
-.exportBottom{margin-top:15px;padding-top:14px}
 }

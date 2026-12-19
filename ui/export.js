@@ -53,16 +53,6 @@ function createExports(){
     $('outputText').textContent=summary(current).replace(/ (NVENC|AMF|QSV)/,'');
   }
   const result=j=>summary(j.actual_export?{...j.spec,export:j.actual_export}:j.spec)+(j.fallback_reasons?.length||j.actual_export&&!j.fallback_reasons?' · 已回退':'');
-  function panel(enhance){
-    for(const k of ['codec','effects']){
-      const chosen=(k==='effects')===enhance;
-      $(k+'Tab').classList.toggle('selected',chosen);
-      $(k+'Tab').setAttribute('aria-pressed',String(chosen));
-      $(k+'Panel').hidden=!chosen;
-    }
-    $('exportBody').scrollTop=0;
-  }
-  click('codecTab',()=>panel(false));click('effectsTab',()=>panel(true));
   function codecsFor(format){
     return codecs[format].filter(c=>hardware()?card().encoders.some(key=>key.startsWith(c+':')):!target||c!=='native');
   }
@@ -98,8 +88,8 @@ function createExports(){
     const fmt=val('format');
     fill('codec',codecsFor(fmt).map(c=>[c,c==='native'?(fmt==='mkv'?'原生 VP9 · 无损':'原生 VP9'):full[c]||names[c]]),o.codec);
     const c=val('codec'),pro=c==='prores',mpeg=c==='mpeg4',pcm=pro&&fmt==='mov';
-    $('tuning').hidden=native();$('effectsTab').disabled=native();
-    if(native()){panel(false);$('fps').value=24;}
+    $('tuning').hidden=$('effectsPanel').hidden=native();
+    if(native())$('fps').value=24;
     $('fps').disabled=native();
     visible('profile',pro);for(const id of ['rc','gop'])visible(id,!pro);visible('speed',!pro&&!mpeg);
     const software=['h264','hevc'].includes(c)?['ultrafast','veryfast','medium','slow','veryslow']:['8','6','4','3','2'];
@@ -140,7 +130,6 @@ function createExports(){
     }
     fill('motion',opts,wanted);
     $('motionGroup').hidden=opts.length===1;
-    $('fps').closest('label').classList.toggle('wide',opts.length===1);
   }
   function enhance(o){
     const d=card(),c=val('codec');
@@ -153,7 +142,7 @@ function createExports(){
     let saved=o.resize?.method;
     if(saved?.startsWith('rtx')&&!scales.includes(saved))saved=scales.find(m=>m.startsWith('rtx'));
     if(o.resize&&!opts.some(([k])=>k===saved))saved=o.fallback!==false&&caps.cpu?'cpu':'off';
-    fill('scaler',opts,saved||'off');visible('scaler',opts.length>1);visible('scaleFactor',opts.length>1);
+    fill('scaler',opts,saved||'off');visible('scaler',opts.length>1);
     $('scaleFactor').value=o.resize?.percent||200;
     const hdr=[['off',meta?.hdr?'保留原始 HDR':'关闭 · 保留原色彩']];
     if(meta?.hdr){if(caps.sdr)hdr.push(label('sdr',hdrNames));}
@@ -171,9 +160,9 @@ function createExports(){
   function update(){
     const n=native(),scale=!n&&val('scaler')!=='off',hdr=val('hdr'),flow=val('motion');
     const gpu=hardware()||val('decoder')!=='cpu'||!['cpu','off'].includes(flow)||scale&&val('scaler')!=='cpu'||!['off','sdr','cpu'].includes(hdr)||num('vqe');
-    $('customFps').hidden=num('fps')!==0;
-    $('flowQuality').hidden=!['nvidia','amd','vfx'].includes(flow);
-    $('scaleFactor').disabled=!scale;
+    visible('customFps',num('fps')===0);
+    visible('flowQuality',['nvidia','amd','vfx'].includes(flow));
+    visible('scaleFactor',scale);
     $('depth').disabled=$('depth').options.length===1||outputHDR();
     for(const id of ['strength','vsrQuality'])visible(id,val('scaler')==='vfx');
     visible('peak',hdr==='vfx');visible('vqeStrength',num('vqe')>0);
@@ -279,7 +268,7 @@ function createExports(){
     if(!settings.export)o.codec='native';
     if(job?.status==='done'&&!job.master){o.resize=null;o.hdr='off';o.motion='off';o.vqe=0;}
     $('exportTitle').textContent=job?'重新导出':'导出设置';$('applyExport').textContent=job?'加入队列':'应用';
-    panel(false);render(o,settings.format);$('exportDialog').showModal();$('exportBody').scrollTop=0;
+    render(o,settings.format);$('exportDialog').showModal();$('exportBody').scrollTop=0;
     return detect(false,o,settings.format);
   }
   for(const name of ['input','change']){
@@ -314,8 +303,8 @@ function createExports(){
   click('outputButton',()=>open());
   click('applyExport',async()=>{
     for(const el of all('#exportDialog input')){
-      if(el.closest('label')?.hidden||el.hidden||el.disabled)continue;
-      if(!el.checkValidity()){panel(!!el.closest('#effectsPanel'));el.scrollIntoView({block:'nearest'});el.reportValidity();return}
+      if(el.closest('[hidden]')||el.disabled)continue;
+      if(!el.checkValidity()){el.scrollIntoView({block:'nearest'});el.reportValidity();return}
     }
     const options=native()?null:read(),format=val('format');
     if(options&&!hardware()&&options.decoder==='cpu'&&['cpu','off'].includes(options.motion)&&(!options.resize||options.resize.method==='cpu')&&['off','cpu','sdr'].includes(options.hdr)&&!options.vqe)options.device='';
