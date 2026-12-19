@@ -10,7 +10,7 @@ CI 安装包附带固定版本的 H3 引擎。请在右上角设置中选择已�
 
 Windows
 将 ZIP 完整解压至可写目录，运行 H3 Studio.exe。需要 WebView2。
-x86 表示 32 位界面，x64 表示 64 位界面。两个包中的 runtime/h3 引擎均需 64 位 Windows。
+应用、推理引擎及视频处理程序均适用于 Windows x64。
 默认 MP4 导出需在程序旁放置 tools/media/ffmpeg.exe。
 视频增强支持可选的 NVIDIA VFX、AMD AMF 和 Intel VPL。附带开源 Intel VPL 调度库。驱动与 NVIDIA VFX 运行库需另行准备。
 首次打开导出设置时将检测本机设备，也可选择纯 CPU。组件安装与使用说明见 docs/VIDEO.md。

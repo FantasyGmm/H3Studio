@@ -32,8 +32,7 @@
 
 | 平台 | 使用方式 |
 | --- | --- |
-| Windows x64 | 推荐使用。解压到可写目录，按下方第 2 步准备运行文件 |
-| Windows x86 | 32 位 GUI 配 64 位引擎。使用内置引擎仍需 64 位 Windows |
+| Windows x64 | 需要 64 位 Windows。解压到可写目录，按下方第 2 步准备运行文件 |
 | macOS arm64 | Apple Silicon，macOS 13 起。打开 DMG，将应用拖入「应用程序」。仅做了本地签名，未经 Apple 公证。工作目录为 `~/Library/Application Support/H3 Studio/` |
 
 ## Windows 快速开始
@@ -68,7 +67,7 @@ cd H3Studio
 
 ## 运行范围
 
-Windows x64 已验证真实 H3 生成、逐步预览、队列、常驻进程与 FFmpeg 导出。Windows x86 和 macOS arm64 由 CI 单独构建，尚未在这些平台验证模型推理。Linux 尚未验证。完整范围见 [开发文档](docs/DEVELOPMENT.md)。
+Windows x64 已验证真实 H3 生成、逐步预览、队列、常驻进程与 FFmpeg 导出。macOS arm64 由 CI 构建，尚未在该平台验证模型推理。Linux 尚未验证。完整范围见 [开发文档](docs/DEVELOPMENT.md)。
 
 模型文件很大，首次使用前请检查上游的内存与磁盘要求。应用将提示词、任务记录、素材路径和日志保存在本机 `data/`，分享项目或报告问题前请检查其中的个人信息。H3 可能在模型目录中生成采样缓存。
 

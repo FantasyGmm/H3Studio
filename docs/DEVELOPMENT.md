@@ -38,7 +38,7 @@ Linux 和 macOS 使用 `engine/h3-ncnn-vulkan` 与 `tools/media/ffmpeg`，也支
 
 引擎代码保存在 [codex/studio-bf16-extensions](https://github.com/FantasyGmm/h3-ncnn-vulkan/tree/codex/studio-bf16-extensions)。分支从 [BF16 加载与内存规划](https://github.com/FantasyGmm/h3-ncnn-vulkan/commit/152e5f6cf7931c708a6b82be16b7e2a1db01219b) 延伸，包含 [采样扩展和 Windows 中文路径修复](https://github.com/FantasyGmm/h3-ncnn-vulkan/commit/1080bff)。CI 检出 `ci/engine.lock` 指定的 40 位提交，由 `ci/engine.sh` 应用[原生帧数补丁](../ci/engine-native.patch)，保留原始时间频率并将单段帧数限制为 345 帧。缓存键包含补丁内容。打包前核对 REVISION 中的底版提交、补丁 Git blob ID、引擎帮助参数与常驻协议。更新引擎时先在引擎分支验证改动，再单独更新锁文件。如果上游更换了 ncnn，需同步检查工作流中的子模块版本。
 
-CMake 将 `h3_core` 编为静态库。隔离的 C++ 进程通过函数 `h3::generate` 调用它。Rust 管理进程、队列和导出，单次任务可走 CLI，常驻任务通过标准输入输出的 `RUN` 协议传递参数。这样可以在取消时终止推理进程，避免驱动崩溃连带退出界面，也允许 x86 GUI 调用 x64 工作进程。Rust 进程不加载第三方引擎 DLL。
+CMake 将 `h3_core` 编为静态库。隔离的 C++ 进程通过函数 `h3::generate` 调用它。Rust 管理进程、队列和导出，单次任务可走 CLI，常驻任务通过标准输入输出的 `RUN` 协议传递参数。这样可以在取消时终止推理进程，避免驱动崩溃连带退出界面。Rust 进程不加载第三方引擎 DLL。
 
 Windows 打包位置为 `runtime/h3/`，原有 `engine/` 目录保留。Mac 使用应用包内的 `Contents/Helpers/h3-ncnn-vulkan`，许可证和提交号位于 `Contents/Resources/h3/`。启动时优先保留已选择的路径。功能探测只读取帮助文本，实际模型、设备与显存限制仍由推理时的检查决定。
 
@@ -60,7 +60,7 @@ python ci/package.py x86_64-pc-windows-msvc --bin-dir build/release --engine-ins
 
 [Desktop packages](../.github/workflows/desktop.yml) 在推送到 `main` 或 `ci/**`、推送 `v*` 标签及提交到 `main` 的拉取请求时运行。工作流进入默认分支后也可从 Actions 页面手动运行。
 
-CI 为 Windows x64 和 macOS arm64 分别构建工作进程，按平台、引擎提交及构建脚本内容缓存。Windows x86 与 x64 包共享同一个 x64 工作进程。每个平台检查前端脚本，编译发布版并用辅助进程运行后端测试。CI 不下载模型，也不运行依赖 FFmpeg 或显卡的测试。[打包脚本](../ci/package.py) 检查工作进程、许可证、可执行文件架构和归档完整性。构建摘要列出 SHA-256，桌面包保留 30 天。
+CI 为 Windows x64 和 macOS arm64 分别构建工作进程，按平台、引擎提交及构建脚本内容缓存。每个平台检查前端脚本，编译发布版并用辅助进程运行后端测试。CI 不下载模型，也不运行依赖 FFmpeg 或显卡的测试。[打包脚本](../ci/package.py) 检查工作进程、许可证、可执行文件架构和归档完整性。构建摘要列出 SHA-256，桌面包保留 30 天。
 
 为减少 Apple Silicon 运行器排队导致的构建取消，自动构建使用 Intel Mac 交叉编译 arm64 应用和测试程序，在 Intel Mac 上运行同一套后端测试。打包时用 `lipo` 核实应用架构。手动构建时可勾选 `Build and test on Apple Silicon` 直接在 Apple Silicon 上编译和运行测试。
 
@@ -68,7 +68,7 @@ CI 为 Windows x64 和 macOS arm64 分别构建工作进程，按平台、引擎
 
 同步更新 `studio/Cargo.toml`、`studio/Cargo.lock` 和 `studio/tauri.conf.json` 的版本，在 `docs/releases/v版本号.md` 编写发布说明。将改动合并进 main 后，给要发布的提交打上对应的 `v主版本.次版本.修订号` 标签并推送。
 
-标签构建的三个任务全部成功后，发布任务会检查版本、文件和摘要，再一起将两个 ZIP 和一个 DMG 发布到 [GitHub Releases](https://github.com/FantasyGmm/H3Studio/releases)。发布页列出三个文件的 SHA-256。普通分支推送、拉取请求和手动构建只生成临时产物。
+Windows x64 和 macOS arm64 两项标签构建都成功后，发布任务会检查版本、文件和摘要，再一起将一个 ZIP 和一个 DMG 发布到 [GitHub Releases](https://github.com/FantasyGmm/H3Studio/releases)。发布页列出两个文件的 SHA-256。普通分支推送、拉取请求和手动构建只生成临时产物。
 
 ## Windows 测试
 
@@ -121,7 +121,7 @@ Windows x64 上已用 FFmpeg 9.1 Full 和 RTX 5080 验证队列、扩展参数�
 
 Rust 队列读取原片的帧索引、时间基、像素格式和色彩，通过系统管道串接 FFmpeg 与原生辅助进程。每个任务使用独立缓存，音频从原片映射。编码完成后核对尺寸、帧数、时间轴、编码及 HDR 属性，成功后才将临时文件改名。每次回退仅重建导出流程。设备测试缓存位于 `data/cache/export-devices.json`，保存小帧试验、版本信息和失败原因，不代表所有分辨率的性能上限。
 
-Windows x64 下使用 MinGW-w64 UCRT 的 g++、binutils、CMake、Ninja 和 Python 构建辅助程序。脚本校验 Intel VPL 源码的 SHA-256，编译开源调度库并附带 MIT 许可。可通过 `--vpl-archive` 传入本地的 libvpl 2.17.0 源码 ZIP。构建不要求安装显卡 SDK。两种 Windows 界面均调用 64 位辅助程序。macOS 继续使用独立的 FFmpeg 路径。
+Windows x64 下使用 MinGW-w64 UCRT 的 g++、binutils、CMake、Ninja 和 Python 构建辅助程序。脚本校验 Intel VPL 源码的 SHA-256，编译开源调度库并附带 MIT 许可。可通过 `--vpl-archive` 传入本地的 libvpl 2.17.0 源码 ZIP。构建不要求安装显卡 SDK。Windows x64 界面调用同架构的辅助程序。macOS 继续使用独立的 FFmpeg 路径。
 
 ```powershell
 python ci/media.py tools/media

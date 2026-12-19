@@ -131,9 +131,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - platform: Windows x86
-            runner: windows-2025
-            target: i686-pc-windows-msvc
           - platform: Windows x64
             runner: windows-2025
             target: x86_64-pc-windows-msvc
@@ -238,7 +235,7 @@ jobs:
           skip-decompress: true
           digest-mismatch: error
 
-      - name: Publish all three packages together
+      - name: Publish Windows x64 and macOS arm64 together
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -250,7 +247,7 @@ jobs:
             echo "::error::The release tag must match the desktop version v$version."
             exit 1
           fi
-          files=(dist/H3Studio-"$version"-{windows-x64.zip,windows-x86.zip,macos-arm64.dmg})
+          files=(dist/H3Studio-"$version"-{windows-x64.zip,macos-arm64.dmg})
           for file in "${files[@]}"; do
             test -s "$file" || { echo "::error::Missing $file"; exit 1; }
           done

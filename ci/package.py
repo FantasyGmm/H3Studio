@@ -19,7 +19,7 @@ CONFIG = json.loads((STUDIO / "tauri.conf.json").read_text(encoding="utf-8"))
 NAME = CONFIG["productName"]
 VERSION = CONFIG["version"]
 DIST = ROOT / "dist"
-WINDOWS = {"i686-pc-windows-msvc": ("x86", 0x14C), "x86_64-pc-windows-msvc": ("x64", 0x8664)}
+WINDOWS = "x86_64-pc-windows-msvc"
 MAC = "aarch64-apple-darwin"
 
 
@@ -27,14 +27,14 @@ def run(*args):
     subprocess.run(args, check=True)
 
 
-def windows_package(binary, arch, machine, install=None):
+def windows_package(binary, install=None):
     with binary.open("rb") as f:
         if f.read(2) != b"MZ":
             raise ValueError("Missing DOS header")
         f.seek(0x3C)
         f.seek(struct.unpack("<I", f.read(4))[0])
-        if f.read(4) != b"PE\0\0" or struct.unpack("<H", f.read(2))[0] != machine:
-            raise ValueError(f"Expected Windows {arch} executable")
+        if f.read(4) != b"PE\0\0" or struct.unpack("<H", f.read(2))[0] != 0x8664:
+            raise ValueError("Expected Windows x64 executable")
     extras = {}
     if install:
         worker = verify(install, False)
@@ -58,7 +58,7 @@ def windows_package(binary, arch, machine, install=None):
             extras["ci/setup_vfx.py"] = (ROOT / "ci/setup_vfx.py").read_bytes()
             extras["docs/VIDEO.md"] = (ROOT / "docs/VIDEO.md").read_bytes()
             extras["docs/images/enhancement.png"] = (ROOT / "docs/images/enhancement.png").read_bytes()
-    package = DIST / f"H3Studio-{VERSION}-windows-{arch}.zip"
+    package = DIST / f"H3Studio-{VERSION}-windows-x64.zip"
     with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as z:
         z.write(binary, f"{NAME}.exe")
         z.write(ROOT / "ci/README.txt", "README.txt")
@@ -136,7 +136,7 @@ def mac_package(binary, install=None):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("target", choices=[*WINDOWS, MAC])
+    parser.add_argument("target", choices=[WINDOWS, MAC])
     parser.add_argument("--bin-dir", type=Path, help="Override target-specific release directory")
     parser.add_argument("--engine-install", type=Path, help="CMake install tree built from ci/engine.lock")
     args = parser.parse_args()
@@ -145,7 +145,7 @@ def main():
     if args.target == MAC:
         package = mac_package(folder / "h3-studio", args.engine_install)
     else:
-        package = windows_package(folder / "h3-studio.exe", *WINDOWS[args.target], args.engine_install)
+        package = windows_package(folder / "h3-studio.exe", args.engine_install)
     sha = hashlib.sha256(package.read_bytes()).hexdigest()
     print(sha, package.name)
     if "GITHUB_STEP_SUMMARY" in os.environ:
