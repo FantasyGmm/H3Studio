@@ -1,6 +1,10 @@
 /tools/
 /work/
 /engine/
+/runtime/
+/engine-install/
+/engine-checkout/
+/engine-build/
 /data/
 /build/
 /dist/

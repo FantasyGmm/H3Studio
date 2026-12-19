@@ -86,7 +86,7 @@ function loadParams(s){
 const advancedKeys=['gpu','rough','ram','vram','kv','image_edge','video_edge'];
 let previousAdvanced=null,estimateRevision=0;
 function updateAdvanced(){
-  const gpu=$('gpu').value||'自动',rough=$('rough').selectedOptions[0].textContent.split(' · ')[1];
+  const gpu=$('gpu').disabled?'自动':$('gpu').value||'自动',rough=$('rough').disabled?'默认':$('rough').selectedOptions[0].textContent.split(' · ')[1];
   const ext=tuning.read(), features=describeExtensions(ext);
   const text='GPU '+gpu+' · '+(features?(ext.upscale?'3D 超分':'增强'):(loras.length?loras.length+' LoRA':rough));
   $('advancedText').textContent=text;
@@ -119,9 +119,11 @@ click('applyAdvanced',()=>{
 });
 click('reset',()=>loadParams(defaults));
 function spec(){
-  const obj={...output.settings(),mode,prompt:$('prompt').value.trim(),assets:[...sources[mode],...loras],live:$('live').checked,extensions:tuning.read()};
+  const obj={...output.settings(),mode,prompt:$('prompt').value.trim(),assets:[...sources[mode],...loras],live:!$('live').disabled&&$('live').checked,extensions:tuning.read()};
+  if(document.querySelector('[data-mode="'+mode+'"]').disabled)throw Error('当前引擎不支持所选模式');
   for(const key in defaults){
     let el=$(key);
+    if(el.disabled){obj[key]=key==='gpu'?-1:Number(defaults[key]);continue}
     if(!el.checkValidity()||(!el.value&&['width','height','kv','video_edge','image_edge'].includes(key))){
       if(advancedKeys.includes(key)&&!$('advanced').open)$('advancedButton').click();
       el.focus();throw Error(el.validationMessage||'请补全参数');
@@ -167,6 +169,7 @@ function renderAssets(){
   }
   $('assets').innerHTML=html;
   $('loras').innerHTML=loras.map((a,i)=>assetRow(a,i,'')).join('');
+  tuning.inputs();
   duration();
 }
 async function choose(kind){
@@ -206,10 +209,10 @@ $('loras').oninput=e=>{if(e.target.dataset.scale!==undefined)loras[Number(e.targ
 click('estimate',async()=>{
   if(!tuning.validate())return;
   const revision=++estimateRevision;
-  const s=spec();$('estimate').disabled=true;$('memory').textContent='正在估算…';
+  const s=spec();$('estimate').dataset.busy='1';$('estimate').disabled=true;$('memory').textContent='正在估算…';
   try{const p=await invoke('estimate',{spec:s});if(revision===estimateRevision)$('memory').textContent=p.peak.replace('VRAM','显存').replace('RAM','内存')}
   catch(e){if(revision===estimateRevision)$('memory').textContent=String(e)}
-  finally{$('estimate').disabled=false}
+  finally{delete $('estimate').dataset.busy;$('estimate').disabled=!tuning.supports('--estimate-memory')}
 });
 function edit(s){
   $('prompt').value=s.prompt;count();
@@ -402,19 +405,29 @@ for(const node of [$('cards'),$('jobs')])node.onclick=async e=>{
     case 'cancel':await action('cancel',id);break;
   }
 };
-let prefs;
+let prefs,bundled;
+invoke('bundled_engine').then(path=>{bundled=path;if($('prefs').open)engineChoice()});
+function engineChoice(){
+  const b=$('useBundled');
+  b.disabled=!bundled||prefs.engine===bundled;
+  b.textContent=bundled&&prefs.engine===bundled?'已用内置':'使用内置';
+  b.title=bundled||'当前安装包未附带引擎';
+}
 click('settings',()=>{
   prefs={...state.paths};
   hardware.prepare();
   $('paths').innerHTML=Object.entries({engine:'生成引擎',model:'模型目录',output:'输出目录'}).map(([k,label])=>
-    '<label>'+label+'</label><div class="row"><input readonly id="path-'+k+'" value="'+esc(prefs[k])+'">'+btn('folder','选择'+label,'data-path="'+k+'"')+'</div>'
-  ).join('');$('prefs').showModal();health()
+    '<label>'+label+'</label><div class="row"><input readonly id="path-'+k+'" value="'+esc(prefs[k])+'">'+(k==='engine'?'<button class="small" id="useBundled"></button>':'')+btn('folder','选择'+label,'data-path="'+k+'"')+'</div>'
+  ).join('');engineChoice();$('prefs').showModal();health()
 });
 $('paths').onclick=async e=>{
+  if(e.target.id==='useBundled'&&bundled){
+    prefs.engine=$('path-engine').value=bundled;engineChoice();clearHealth();return
+  }
   const kind=e.target.closest('button')?.dataset.path;
   if(!kind)return;
   const [[p]=[]]=await invoke('pick',{kind,multiple:false});
-  if(p){prefs[kind]=$('path-'+kind).value=p;clearHealth()}
+  if(p){prefs[kind]=$('path-'+kind).value=p;engineChoice();clearHealth()}
 };
 click('save',async()=>{
   if(Object.keys(prefs).some(k=>prefs[k]!==state.paths[k]))await invoke('configure',{paths:prefs});
@@ -437,7 +450,7 @@ function clearHealth(){
 async function health(){
   clearHealth();
   const revision=healthRevision;
-  const ready=await invoke('ready');
+  const ready=await invoke('ready')&&tuning.detected();
   if(revision!==healthRevision)return;
   $('health').dataset.ready=String(ready);
   $('health').textContent=ready?'引擎就绪':'请检查引擎与模型路径'

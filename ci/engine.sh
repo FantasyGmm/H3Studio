@@ -3,12 +3,6 @@
 set -euo pipefail
 sha=$(tr -d '[:space:]' <ci/engine.lock)
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-test "$(git -C engine-checkout rev-parse HEAD)" = "$sha"
-test "$(git -C engine-checkout/src/ncnn rev-parse HEAD)" = 3c87e84f0cfe95f143bff14810a0deca4cbc90a9
-if git -C engine-checkout submodule status --recursive | grep -E '^[-+U]'; then
-  echo "Unexpected submodule revision" >&2
-  exit 1
-fi
 out="$PWD/engine-install"
 export CFLAGS="-ffile-prefix-map=$PWD=."
 extra=()

@@ -245,6 +245,11 @@ pre{font-size:12px;background:var(--log);color:#e5e8ec;max-height:38vh;overflow:
 #advanced .sparseField{justify-content:space-between;gap:12px;margin:5px 0}
 #advanced .sparseField input{width:calc(50% - 6px)}
 #advanced :disabled{cursor:default}
+#advanced .unsupported{opacity:.46;filter:grayscale(1)}
+#advanced .unsupported button:disabled,#advanced .optionBlock.unsupported>:not(.live){opacity:1}
+#advanced .unsupported label{cursor:default}
+#advanced #loras input:disabled{opacity:.46}
+#paths .row .small{margin:0 4px;flex-shrink:0}
 #upPath,#sizeFields{gap:8px}
 #upPath{margin:9px 0 17px}
 #upPath button{flex-shrink:0}

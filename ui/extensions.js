@@ -19,6 +19,22 @@ function createExtensions(){
   const panels=all('#advancedTabs button');
   const blocks=all('#advanced [data-feature]');
   let caps={}, revision=0;
+  const supports=flag=>!!caps.flags?.includes(flag);
+  function available(el,ok){
+    el.disabled=!ok;
+    if(!ok){
+      if(!el.hasAttribute('data-original-title'))el.dataset.originalTitle=el.title;
+      el.title='当前引擎不支持';
+    }else if(el.hasAttribute('data-original-title')){
+      el.title=el.dataset.originalTitle;
+      delete el.dataset.originalTitle;
+    }
+  }
+  function inputs(){
+    const flags={last:'--last-image',audio:'--reference-audio',video:'--reference-video',image:'-i',middle:'-i'};
+    for(const el of all('#assets [data-kind]'))available(el,supports(flags[el.dataset.kind]));
+    for(const el of all('#loras input'))available(el,supports('--lora')&&supports('--lora-scale'));
+  }
   function select(panel){
     for(const button of panels){
       const chosen=button.dataset.panel===panel;
@@ -42,26 +58,37 @@ function createExtensions(){
     return {width:num('width'),height:num('height'),extensions:read()};
   }
   function sync(){
-    $('previewOption').hidden=!caps.preview;
+    $('advancedTabs').hidden=false;
+    for(const [id,flag] of Object.entries({live:'--preview-dir',estimate:'--estimate-memory',
+      gpu:'-g',ram:'--ram-budget',vram:'--vram-budget',kv:'--kv-cache-mib',rough:'--rough-mode',
+      image_edge:'--reference-short-edge',video_edge:'--reference-video-short-edge',lora:'--lora'})){
+      const el=$(id);
+      if(id==='estimate'&&el.dataset.busy)continue;
+      available(el,supports(flag));
+      el.closest('label,.live,.loraHeading')?.classList.toggle('unsupported',el.disabled);
+    }
+    inputs();
+    available(document.querySelector('[data-mode=fl2va]'),caps.keyframes);
+    available(document.querySelector('[data-mode=ref2va]'),caps.references);
     for(const block of blocks){
-      const feature=block.dataset.feature,enabled=block.querySelector('[type=checkbox]').checked;
-      // A reused job may need a feature the newly selected engine lacks.
-      // Keep its switch accessible so the user can explicitly turn it off.
-      block.hidden=!caps[feature]&&!enabled;
+      const feature=block.dataset.feature,toggle=block.querySelector('[type=checkbox]');
+      available(toggle,caps[feature]);
+      block.classList.toggle('unsupported',toggle.disabled);
+      if(toggle.disabled&&caps.flags)toggle.checked=false;
+      const enabled=toggle.checked&&!toggle.disabled;
       for(const el of block.querySelectorAll('input:not([type=checkbox]),select,button'))el.disabled=!enabled;
     }
-    $('processOptions').hidden=!$('processOptions').querySelector('[data-feature]:not([hidden])');
-    for(const button of panels.slice(1)){
-      button.hidden=!$(button.dataset.panel).querySelector('[data-feature]:not([hidden])');
+    $('upMode').options[0].disabled=!caps.scale;
+    $('upMode').options[1].disabled=!caps.size;
+    if(caps.upscale&&!caps[$('upMode').value]){
+      $('upscaleOn').checked=false;
+      $('upMode').value=caps.size?'size':'scale';
+      return sync();
     }
-    $('advancedTabs').hidden=panels.slice(1).every(b=>b.hidden);
-    if(panels.some(b=>b.hidden&&b.classList.contains('selected')))select('compute');
     const sizing=$('upMode').value==='size';
-    $('upMode').options[0].hidden=!caps.scale&&sizing;
-    $('upMode').options[1].hidden=!caps.size&&!sizing;
     $('sizeFields').hidden=!sizing;
     $('scaleField').hidden=sizing;
-    for(const id of ['upWidth','upHeight','upScale'])$(id).disabled=!$('upscaleOn').checked||(id==='upScale'?sizing:!sizing);
+    for(const id of ['upWidth','upHeight','upScale'])$(id).disabled=!caps.upscale||!$('upscaleOn').checked||(id==='upScale'?sizing:!sizing);
     const spec=current();
     $('upDimensions').textContent=outputDimensions(spec).join(' × ');
   }
@@ -92,7 +119,8 @@ function createExtensions(){
     if(seq!==revision)return;
     caps={...result,upscale:result.scale||result.size};
     if(!$('upscaleOn').checked)$('upMode').value=caps.size&&!caps.scale?'size':'scale';
-    sync()
+    sync();updateAdvanced();duration();
+    if($('prefs').open)health();
   }
   function validate(){
     for(const el of all('#advanced input:enabled')){
@@ -115,11 +143,6 @@ function createExtensions(){
       if(w>4096||h>4096||w<num('width')||h<num('height')||(w===num('width')&&h===num('height')))
         return invalid('upscale','超分尺寸须放大画布，宽高不超过 4096');
     }
-    for(const block of blocks){
-      const feature=block.dataset.feature;
-      if(feature!=='serve'&&block.querySelector('[type=checkbox]').checked&&!caps[feature])
-        return invalid(block.closest('section').id,'当前引擎不支持该选项，请关闭或切换引擎');
-    }
     if(u&&!caps[u.size?'size':'scale'])return invalid('upscale','当前引擎不支持该输出方式');
     return true;
   }
@@ -128,5 +151,5 @@ function createExtensions(){
     if(path){$('upDir').value=path;clearEstimate()}
   });
   $('advanced').addEventListener('input',sync);
-  return {load,read,current,select,detect,validate,open(){select('compute');sync()}};
+  return {load,read,current,select,detect,validate,inputs,supports,detected:()=>caps.detected,open(){select('compute');sync()}};
 }

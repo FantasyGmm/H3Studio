@@ -64,6 +64,16 @@ jobs:
           submodules: recursive
           path: engine-checkout
           persist-credentials: false
+      - name: Check source and submodule revisions using runner Git
+        if: steps.cached.outputs.cache-hit != 'true'
+        run: |
+          test "$(git -C engine-checkout rev-parse HEAD)" = "${{ steps.lock.outputs.sha }}"
+          test "$(git -C engine-checkout/src/ncnn rev-parse HEAD)" = 3c87e84f0cfe95f143bff14810a0deca4cbc90a9
+          git -C engine-checkout submodule status --recursive > submodules.txt
+          if grep -E '^[-+U]' submodules.txt; then
+            echo "::error::Unexpected submodule revision"
+            exit 1
+          fi
       - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
         if: runner.os == 'Windows' && steps.cached.outputs.cache-hit != 'true'
         with:

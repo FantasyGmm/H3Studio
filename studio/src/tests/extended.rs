@@ -2,6 +2,42 @@ use super::*;
 use crate::extensions::{Capabilities, Draft, Upscale, Window};
 
 #[test]
+fn limited_engines_only_receive_advertised_options() {
+    let caps = Capabilities::parse(
+        "Usage: h3-ncnn-vulkan -p TEXT -m DIR -o PATH -t t2va -s SIZE -f N -l N -r SEED",
+    );
+    let mut s = spec();
+    assert!(caps.detected && !caps.keyframes && !caps.references);
+    caps.validate_spec(&s).unwrap();
+    let paths = Paths::defaults(Path::new("."));
+    let cmd = s.command(&paths, Path::new("out.webm"), Path::new("."), None, &caps);
+    assert!(!cmd
+        .get_args()
+        .any(|arg| arg.to_string_lossy().starts_with("--")));
+    s.vram = 8000;
+    assert!(caps.validate_spec(&s).unwrap_err().contains("显存上限"));
+    s.vram = 0;
+    s.extensions.strict = true;
+    assert!(caps.validate_spec(&s).unwrap_err().contains("严格显存"));
+    assert!(!Capabilities::parse("file not found").detected);
+}
+
+#[test]
+fn new_installs_prefer_bundled_and_saved_external_paths_win() {
+    let (st, root) = fixture("bundled");
+    let external = st.lock().paths.clone();
+    st.set_paths(external.clone()).unwrap();
+    let dir = root.join("runtime/h3");
+    fs::create_dir_all(&dir).unwrap();
+    let exe = dir.join(binary());
+    fs::write(&exe, []).unwrap();
+    assert_eq!(Paths::defaults(&root).engine, exe);
+    let loaded = Studio::load(&root, root.join("data"));
+    assert_eq!(loaded.lock().paths.engine, external.engine);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn old_jobs_and_partial_help_are_safe() {
     let mut json = serde_json::to_value(spec()).unwrap();
     json.as_object_mut().unwrap().remove("extensions");

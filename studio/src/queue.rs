@@ -181,10 +181,10 @@ impl Studio {
         let paths = self.lock().paths.clone();
         if source.is_none() {
             paths.check()?;
-            if spec.extensions.requires_flags() {
+            if spec.extensions.requires_flags() || !spec.assets.is_empty() {
                 paths
                     .capabilities(&self.data.join("cache"))
-                    .check(&spec.extensions)?;
+                    .validate_spec(&spec)?;
             }
         } else if !paths.output.is_absolute() || !paths.output.is_dir() {
             return Err("找不到输出目录".into());
@@ -498,12 +498,12 @@ impl Studio {
     ) -> Res<()> {
         let frames = cache.join("frames");
         let caps = job.paths.capabilities(cache);
-        caps.check(&job.spec.extensions)?;
+        caps.validate_spec(&job.spec)?;
         let preview = (job.spec.live && caps.preview()).then_some(frames.as_path());
         if let Some(p) = preview {
             fs::create_dir_all(p).map_err(err)?;
         }
-        let cmd = job.spec.command(&job.paths, path, cache, preview);
+        let cmd = job.spec.command(&job.paths, path, cache, preview, &caps);
         if job.spec.extensions.serve {
             let mut log = File::options()
                 .create(true)

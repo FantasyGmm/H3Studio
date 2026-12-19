@@ -1,13 +1,20 @@
 use crate::engine::{binary, Paths, Res, Spec};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeSet,
     io::Read,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
 };
 
 #[derive(Default, Clone, Debug, Serialize)]
 pub struct Capabilities {
+    pub flags: BTreeSet<String>,
+    pub keyframes: bool,
+    pub references: bool,
+    pub detected: bool,
     preview: bool,
     pub serve: bool,
     draft: bool,
@@ -19,8 +26,27 @@ pub struct Capabilities {
 }
 impl Capabilities {
     pub fn parse(help: &str) -> Self {
-        let has = |flag: &str| help.split_whitespace().any(|s| s == flag);
+        let flags: BTreeSet<String> = help
+            .split_whitespace()
+            .map(|s| {
+                s.trim_matches(['[', ']', ','])
+                    .split('=')
+                    .next()
+                    .unwrap_or_default()
+            })
+            .filter(|s| {
+                s.starts_with('-')
+                    && s.len() > 1
+                    && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+            })
+            .map(str::to_owned)
+            .collect();
+        let has = |flag: &str| flags.contains(flag);
+        let modes = help.to_ascii_lowercase();
         Self {
+            detected: has("-p") && has("-o") && has("-m"),
+            keyframes: has("-t") && modes.contains("fl2va"),
+            references: has("-t") && modes.contains("ref2va"),
             preview: has("--preview-dir"),
             serve: has("--serve"),
             draft: has("--draft-scale") && has("--draft-steps"),
@@ -29,10 +55,62 @@ impl Capabilities {
             strict: has("--strict-vram"),
             scale: has("--latent-upscaler") && has("--upscale-scale"),
             size: has("--latent-upscaler") && has("--upscale-size"),
+            flags,
         }
     }
     pub fn preview(&self) -> bool {
         self.preview
+    }
+    pub fn has(&self, flag: &str) -> bool {
+        self.flags.contains(flag)
+    }
+    pub fn validate_spec(&self, s: &Spec) -> Res<()> {
+        self.check(&s.extensions)?;
+        if !self.detected {
+            return Err("未识别到兼容的 H3 引擎，请检查引擎路径和运行依赖".into());
+        }
+        for (requested, supported, name) in [
+            (s.mode == "fl2va", self.keyframes, "关键帧"),
+            (s.mode == "ref2va", self.references, "参考素材"),
+            (s.count("image") > 0, self.has("-i"), "图片输入"),
+            (s.count("last") > 0, self.has("--last-image"), "尾帧"),
+            (
+                s.count("audio") > 0,
+                self.has("--reference-audio"),
+                "音频参考",
+            ),
+            (
+                s.count("video") > 0,
+                self.has("--reference-video"),
+                "视频参考",
+            ),
+            (s.count("lora") > 0, self.has("--lora"), "LoRA"),
+            (
+                s.assets.iter().any(|a| a.kind == "lora" && a.scale != 1.),
+                self.has("--lora-scale"),
+                "LoRA 强度",
+            ),
+            (s.gpu >= 0, self.has("-g"), "指定 GPU"),
+            (s.rough > 0, self.has("--rough-mode"), "粗略模式"),
+            (s.ram > 0, self.has("--ram-budget"), "内存上限"),
+            (s.vram > 0, self.has("--vram-budget"), "显存上限"),
+            (s.kv != 6144, self.has("--kv-cache-mib"), "K/V 缓存"),
+            (
+                s.mode == "ref2va" && s.image_edge != 2048,
+                self.has("--reference-short-edge"),
+                "参考图短边",
+            ),
+            (
+                s.mode == "ref2va" && s.video_edge != 768,
+                self.has("--reference-video-short-edge"),
+                "参考视频短边",
+            ),
+        ] {
+            if requested && !supported {
+                return Err(format!("当前引擎不支持{name}，请切换引擎或调整任务"));
+            }
+        }
+        Ok(())
     }
     pub fn check(&self, ext: &Extensions) -> Res<()> {
         let up = ext.upscale.as_ref();
@@ -78,14 +156,47 @@ impl Paths {
         {
             return Capabilities::default();
         }
-        let Ok(out) = self.engine_command(cache).arg("-h").output() else {
+        let Ok(mut child) = self
+            .engine_command(cache)
+            .arg("-h")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+        else {
             return Capabilities::default();
         };
-        Capabilities::parse(&format!(
-            "{}\n{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        ))
+        // Some forks write help to stderr. Drain both pipes before waiting, and
+        // bound the wait so an incompatible executable cannot block the queue.
+        fn read_help(stream: impl Read + Send + 'static) -> thread::JoinHandle<Vec<u8>> {
+            thread::spawn(move || {
+                let mut bytes = Vec::new();
+                let _ = stream.take(256 * 1024).read_to_end(&mut bytes);
+                bytes
+            })
+        }
+        let stdout = read_help(child.stdout.take().unwrap());
+        let stderr = read_help(child.stderr.take().unwrap());
+        let start = Instant::now();
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) if stdout.is_finished() && stderr.is_finished() => break,
+                Ok(_) if start.elapsed() < Duration::from_secs(5) => {
+                    thread::sleep(Duration::from_millis(10))
+                }
+                _ => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Capabilities::default();
+                }
+            }
+        }
+        let output = [
+            stdout.join().unwrap_or_default(),
+            stderr.join().unwrap_or_default(),
+        ]
+        .join(&b'\n');
+        Capabilities::parse(&String::from_utf8_lossy(&output))
     }
 }
 

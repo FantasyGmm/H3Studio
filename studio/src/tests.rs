@@ -143,7 +143,8 @@ fn asset(kind: &str) -> Asset {
 }
 fn args(s: &Spec) -> Vec<String> {
     let paths = Paths::defaults(Path::new("."));
-    s.command(&paths, Path::new("a.webm"), Path::new("cache"), None)
+    let caps=extensions::Capabilities::parse("-t -g --ram-budget --vram-budget --rough-mode --kv-cache-mib --lora-scale --reference-short-edge --reference-video-short-edge");
+    s.command(&paths, Path::new("a.webm"), Path::new("cache"), None, &caps)
         .get_args()
         .map(|x| x.to_string_lossy().into_owned())
         .collect()

@@ -51,6 +51,10 @@ fn configure(studio: Shared<'_>, paths: Paths) -> Res<()> {
     studio.set_paths(paths)
 }
 #[tauri::command]
+fn bundled_engine() -> Option<PathBuf> {
+    Paths::bundled_engine(&project())
+}
+#[tauri::command]
 async fn engine_features(studio: Shared<'_>) -> Res<extensions::Capabilities> {
     let paths = studio.lock().paths.clone();
     let cache = studio.data.join("cache");
@@ -185,11 +189,13 @@ async fn estimate(studio: Shared<'_>, spec: Spec) -> Res<Progress> {
     let cache = studio.data.join("cache");
     tauri::async_runtime::spawn_blocking(move || {
         let output = cache.join(format!("estimate.{}", spec.engine_format()));
-        if spec.extensions.requires_flags() {
-            paths.capabilities(&cache).check(&spec.extensions)?;
+        let caps = paths.capabilities(&cache);
+        caps.validate_spec(&spec)?;
+        if !caps.has("--estimate-memory") {
+            return Err("当前引擎不支持内存估算".into());
         }
         let result = spec
-            .command(&paths, &output, &cache, None)
+            .command(&paths, &output, &cache, None, &caps)
             .arg("--estimate-memory")
             .output()
             .map_err(|e| e.to_string())?;
@@ -345,6 +351,7 @@ fn main() {
             monitor::set_monitor,
             ready,
             engine_features,
+            bundled_engine,
             accelerators,
             configure,
             add,

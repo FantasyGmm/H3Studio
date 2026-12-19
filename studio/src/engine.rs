@@ -24,7 +24,7 @@ impl Paths {
                 }
             }
         }
-        let worker = root.join("runtime/h3").join(binary());
+        let worker = root.join("runtime").join("h3").join(binary());
         worker.is_file().then_some(worker)
     }
     pub fn defaults(root: &Path) -> Self {
@@ -213,17 +213,21 @@ impl Spec {
         output: &Path,
         cache: &Path,
         preview: Option<&Path>,
+        caps: &crate::extensions::Capabilities,
     ) -> Command {
         let mut cmd = paths.engine_command(cache);
         cmd.arg("-m")
             .arg(&paths.model)
-            .args(["-t", &self.mode, "-p", self.prompt.trim()])
+            .args(["-p", self.prompt.trim()])
             .arg("-s")
             .arg(format!("{},{}", self.width, self.height))
             .arg("-r")
             .arg(self.seed.to_string())
             .arg("-o")
             .arg(output);
+        if caps.has("-t") {
+            cmd.args(["-t", &self.mode]);
+        }
         for _ in 0..self.segments() {
             cmd.arg("-f").arg(self.frames.to_string());
         }
@@ -239,13 +243,19 @@ impl Spec {
             ("--rough-mode", self.rough),
             ("--kv-cache-mib", self.kv),
         ] {
-            cmd.arg(flag).arg(value.to_string());
+            if caps.has(flag) {
+                cmd.arg(flag).arg(value.to_string());
+            }
         }
         if self.mode == "ref2va" {
-            cmd.arg("--reference-short-edge")
-                .arg(self.image_edge.to_string())
-                .arg("--reference-video-short-edge")
-                .arg(self.video_edge.to_string());
+            for (flag, value) in [
+                ("--reference-short-edge", self.image_edge),
+                ("--reference-video-short-edge", self.video_edge),
+            ] {
+                if caps.has(flag) {
+                    cmd.arg(flag).arg(value.to_string());
+                }
+            }
         }
         for a in &self.assets {
             let flag = match a.kind.as_str() {
@@ -257,7 +267,7 @@ impl Spec {
                 _ => unreachable!(),
             };
             cmd.arg(flag).arg(&a.path);
-            if a.kind == "lora" {
+            if a.kind == "lora" && caps.has("--lora-scale") {
                 cmd.arg("--lora-scale").arg(a.scale.to_string());
             }
         }
