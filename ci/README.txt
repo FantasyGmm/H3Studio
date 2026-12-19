@@ -13,11 +13,12 @@ Windows
 应用、推理引擎及视频处理程序均适用于 Windows x64。
 默认 MP4 导出需在程序旁放置 tools/media/ffmpeg.exe。
 视频增强支持可选的 NVIDIA VFX、AMD AMF 和 Intel VPL。附带开源 Intel VPL 调度库。驱动与 NVIDIA VFX 运行库需另行准备。
-首次打开导出设置时将检测本机设备，也可选择纯 CPU。组件安装与使用说明见 docs/VIDEO.md。
+启动后，Studio 会在队列空闲时自动在后台检测导出硬件。打开导出设置可直接使用已检测的功能，也可选择纯 CPU。
+更新驱动或视频组件后，可在导出设置中手动刷新。安装与使用说明见 docs/VIDEO.md。
 
 macOS
 适用于 macOS 13 或更高版本的 Apple Silicon。将 H3 Studio.app 拖到 Applications 后启动。
-此测试构建采用临时签名，未经 Apple 公证。
+应用采用临时签名，未经 Apple 公证。
 数据目录为 ~/Library/Application Support/H3 Studio/。
 可在该目录的 tools/media/ffmpeg 放置可执行的 FFmpeg，也可使用 /opt/homebrew/bin/ffmpeg。
 
