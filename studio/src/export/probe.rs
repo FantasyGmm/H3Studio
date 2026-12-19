@@ -56,7 +56,7 @@ pub fn resolve(
     if !o.gpu() || !automatic(o) && o.fx.device.is_empty() {
         return Ok(());
     }
-    let catalog = probe_catalog(root, data, false, running)?;
+    let catalog = probe_catalog(root, data, false, running, &|_, _| {})?;
     choose(o, src, &catalog)
 }
 pub fn choose(o: &mut Export, src: &Source, c: &Catalog) -> Res<()> {
@@ -319,13 +319,15 @@ fn enumerate() -> Vec<Device> {
 }
 static PROBING: Mutex<()> = Mutex::new(());
 pub fn catalog(root: &Path, data: &Path, refresh: bool) -> Res<Catalog> {
-    probe_catalog(root, data, refresh, &|| true)
+    probe_catalog(root, data, refresh, &|| true, &|_, _| {})
 }
-fn probe_catalog(
+type Report<'a> = &'a dyn Fn(&Catalog, &str);
+pub fn probe_catalog(
     root: &Path,
     data: &Path,
     refresh: bool,
     running: &dyn Fn() -> bool,
+    report: Report<'_>,
 ) -> Res<Catalog> {
     let _guard = loop {
         if !running() {
@@ -397,22 +399,44 @@ fn probe_catalog(
         getrandom::u32().map_err(|e| e.to_string())?
     ));
     fs::create_dir(&dir).map_err(|e| e.to_string())?;
-    let result = measure(&exe, &dir, devices, stamp, running);
+    // An interrupted model load should not discard proven codec support.
+    let codecs = cache.join("export-codecs.json");
+    let cached = if refresh {
+        None
+    } else {
+        fs::read(&codecs)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Catalog>(&b).ok())
+            .filter(|c| c.stamp == stamp)
+    };
+    let checkpoint = cached.is_none().then_some(codecs.as_path());
+    let base = cached.unwrap_or(Catalog {
+        devices,
+        stamp,
+        ..Default::default()
+    });
+    if checkpoint.is_none() {
+        report(&base, "检测视频滤镜");
+    }
+    let result = measure(&exe, &dir, base, checkpoint, running, report);
     let _ = fs::remove_dir_all(&dir);
     if !running() {
         return Err("已取消".into());
     }
     if let Ok(ref c) = result {
-        let _ = fs::write(file, serde_json::to_vec(c).unwrap());
+        if fs::write(file, serde_json::to_vec(c).unwrap()).is_ok() {
+            let _ = fs::remove_file(&codecs);
+        }
     }
     result
 }
 fn measure(
     exe: &Path,
     dir: &Path,
-    devices: Vec<Device>,
-    stamp: String,
+    mut c: Catalog,
+    checkpoint: Option<&Path>,
     running: &dyn Fn() -> bool,
+    report: Report<'_>,
 ) -> Res<Catalog> {
     let mut cmd = process(exe, dir);
     cmd.args(["-nostdin", "-hide_banner", "-filters"]);
@@ -433,27 +457,87 @@ fn measure(
                 .to_string()
         })
         .unwrap_or_default();
-    let mut c = Catalog {
-        stamp,
-        ffmpeg: version,
-        devices,
-        cpu: has("scale"),
-        cpu_hdr: has("zscale") && has("lut3d"),
-        sdr: has("zscale") && has("tonemap"),
-        cpu_motion: has("minterpolate"),
-    };
+    c.ffmpeg = version;
+    c.cpu = has("scale");
+    c.cpu_hdr = has("zscale") && has("lut3d");
+    c.sdr = has("zscale") && has("tonemap");
+    c.cpu_motion = has("minterpolate");
+    if let Some(file) = checkpoint {
+        report(&c, "检测编解码");
+        for i in 0..c.devices.len() {
+            if !running() {
+                return Err("已取消".into());
+            }
+            Probe {
+                exe,
+                dir,
+                dev: &mut c.devices[i],
+                running,
+            }
+            .codecs();
+            if i + 1 < c.devices.len() {
+                report(&c, "检测编解码");
+            }
+        }
+        if !running() {
+            return Err("已取消".into());
+        }
+        let _ = fs::write(file, serde_json::to_vec(&c).unwrap());
+        report(&c, "检测视频滤镜");
+    }
     for dev in &mut c.devices {
         if !running() {
             return Err("已取消".into());
         }
-        let mut probe = Probe {
+        Probe {
             exe,
             dir,
             dev,
             running,
-        };
-        probe.codecs();
-        probe.filters(&text);
+        }
+        .filters(&text);
+    }
+    if has("zscale") {
+        for i in 0..c.devices.len() {
+            let nv = c.devices[i].vendor == "nvidia";
+            if !nv && c.devices[i].vendor != "intel" {
+                continue;
+            }
+            for (effect, description) in [
+                (
+                    "motion",
+                    if nv {
+                        "检测 RTX VFG"
+                    } else {
+                        "检测 VPL 插帧"
+                    },
+                ),
+                ("hdr", "检测 TrueHDR"),
+                (
+                    "scale",
+                    if nv {
+                        "检测 RTX VSR"
+                    } else {
+                        "检测 VPL 超分"
+                    },
+                ),
+            ] {
+                if !running() {
+                    return Err("已取消".into());
+                }
+                if !nv && effect == "hdr" {
+                    continue;
+                }
+                report(&c, description);
+                Probe {
+                    exe,
+                    dir,
+                    dev: &mut c.devices[i],
+                    running,
+                }
+                .effect(nv, effect);
+            }
+        }
     }
     Ok(c)
 }
@@ -738,35 +822,29 @@ impl Probe<'_> {
         if has("libplacebo") && self.filter("hdr:vulkan", hdr_vulkan(), "10-bit PQ") {
             self.dev.hdr.push(Hdr::Vulkan);
         }
-        if (nv || intel) && has("zscale") {
-            for effect in ["scale", "motion", "hdr"] {
-                if !nv && effect == "hdr" {
-                    continue;
-                }
-                let result = self.native(nv, effect, if effect == "motion" { 48 } else { 24 });
-                if self.record(
-                    format!("{}:{effect}", if nv { "vfx" } else { "vpl" }),
-                    if nv { "RGB10A2" } else { "nv12" },
-                    result,
-                ) {
-                    match effect {
-                        "scale" => {
-                            self.dev
-                                .scalers
-                                .push(if nv { Scaler::Vfx } else { Scaler::Vpl })
-                        }
-                        "motion" => {
-                            if !nv {
-                                let test = self.native(false, effect, 60);
-                                self.record("vpl:motion:24:60".into(), "nv12", test);
-                            }
-                            self.dev
-                                .motion
-                                .push(if nv { Motion::Vfx } else { Motion::Vpl })
-                        }
-                        _ => self.dev.hdr.push(Hdr::Vfx),
+    }
+    fn effect(&mut self, nv: bool, effect: &str) {
+        let result = self.native(nv, effect, if effect == "motion" { 48 } else { 24 });
+        if self.record(
+            format!("{}:{effect}", if nv { "vfx" } else { "vpl" }),
+            if nv { "RGB10A2" } else { "nv12" },
+            result,
+        ) {
+            match effect {
+                "scale" => self
+                    .dev
+                    .scalers
+                    .push(if nv { Scaler::Vfx } else { Scaler::Vpl }),
+                "motion" => {
+                    if !nv {
+                        let test = self.native(false, effect, 60);
+                        self.record("vpl:motion:24:60".into(), "nv12", test);
                     }
+                    self.dev
+                        .motion
+                        .push(if nv { Motion::Vfx } else { Motion::Vpl })
                 }
+                _ => self.dev.hdr.push(Hdr::Vfx),
             }
         }
     }

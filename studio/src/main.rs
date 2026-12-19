@@ -90,12 +90,20 @@ fn accelerators() -> Accelerators {
     }
 }
 #[tauri::command]
-async fn export_devices(studio: Shared<'_>, refresh: bool) -> Res<export::probe::Catalog> {
+async fn export_devices(
+    studio: Shared<'_>,
+    refresh: bool,
+    progress: tauri::ipc::Channel<serde_json::Value>,
+) -> Res<export::probe::Catalog> {
     let root = studio.root.clone();
     let data = studio.data.clone();
-    tauri::async_runtime::spawn_blocking(move || export::probe::catalog(&root, &data, refresh))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        export::probe::probe_catalog(&root, &data, refresh, &|| true, &|catalog, stage| {
+            let _ = progress.send(serde_json::json!({"catalog":catalog,"stage":stage}));
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 async fn export_source(studio: Shared<'_>, id: u64) -> Res<serde_json::Value> {

@@ -480,8 +480,15 @@ async function health(){
   $('health').dataset.ready=String(ready);
   $('health').textContent=ready?'引擎就绪':'请检查引擎与模型路径'
 }
+let preloadExports=true;
 async function loop(){
-  try{await refresh()}catch(e){console.error(e)}
+  try{
+    await refresh();
+    if(preloadExports&&!state.jobs.some(running)&&(state.paused||!state.jobs.some(active))){
+      preloadExports=false;
+      setTimeout(()=>output.warmup(),0);
+    }
+  }catch(e){console.error(e)}
   setTimeout(loop,state.jobs.some(active)?700:3000)
 }
 setMode('t2va');loadParams(defaults);loop();tuning.detect();

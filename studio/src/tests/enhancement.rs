@@ -12,8 +12,32 @@ fn real_enhancement() {
     let data = dir.join("qa");
     fs::create_dir_all(data.join("cache")).unwrap();
     fs::create_dir_all(data.join("logs")).unwrap();
-    let cat =
-        export::probe::catalog(root, &data, std::env::var_os("H3_REPROBE").is_some()).unwrap();
+    let refresh = std::env::var_os("H3_REPROBE").is_some();
+    let checkpoint = data.join("cache/export-codecs.json");
+    let saw_codecs = std::cell::Cell::new(false);
+    let cat = export::probe::probe_catalog(root, &data, refresh, &|| true, &|partial, stage| {
+        if stage == "检测视频滤镜" {
+            let saved: export::probe::Catalog =
+                serde_json::from_slice(&fs::read(&checkpoint).unwrap()).unwrap();
+            assert_eq!(saved.stamp, partial.stamp);
+            for (device, previous) in partial.devices.iter().zip(&saved.devices) {
+                assert_eq!(device.encoders, previous.encoders);
+                assert_eq!(device.decoders, previous.decoders);
+                assert!(
+                    device.scalers.is_empty() && device.motion.is_empty() && device.hdr.is_empty()
+                );
+            }
+            saw_codecs.set(true);
+        }
+    })
+    .unwrap();
+    assert!(!refresh || saw_codecs.get());
+    assert!(!checkpoint.exists());
+    let cached = export::probe::probe_catalog(root, &data, false, &|| true, &|_, _| {
+        panic!("unchanged hardware should use the completed probe");
+    })
+    .unwrap();
+    assert_eq!(cat.stamp, cached.stamp);
     for d in &cat.devices {
         eprintln!(
             "{} {:?} {:?} {:?} {:?} {:?}",

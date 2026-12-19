@@ -12,6 +12,7 @@ function createExports(){
   const hdrNames={auto:'自动 · HDR10',vfx:'RTX TrueHDR',vulkan:'Vulkan · 逆色调映射',cpu:'CPU · BT.2446 A',sdr:'HDR → SDR'};
   const presets={nvenc:['极速','更快','快速','均衡','精细','更精细','最高质量'].map((v,i)=>'P'+(i+1)+' · '+v),amf:['快速 · Speed','均衡 · Balanced','画质 · Quality'],qsv:['Veryfast','Faster','Fast','Medium','Slow','Slower','Veryslow'],auto:['快速','均衡','画质']};
   const defaultCaps={devices:[],cpu:true,cpu_motion:true};
+  let reportProgress=null,stage='',complete=false;
   let current=initial,target=null,caps=defaultCaps,meta=null,loading=null,session=0,edited=false,pending=false;
   const val=id=>$(id).value;
   const active=id=>$(id).checked;
@@ -86,7 +87,7 @@ function createExports(){
     visible('decoder',decs.length>1);
     $('encoder').closest('label').classList.toggle('wide',decs.length===1&&choices.length<2);
     $('device').closest('label').classList.toggle('wide',decs.length>1);
-    $('probeStatus').textContent=loading?'检测硬件中…':d.name||'';
+    $('probeStatus').textContent=loading?stage:d.name||(!caps.ffmpeg&&caps!==defaultCaps?'未找到 FFmpeg':'');
     $('probeStatus').title=d.name||'';
     $('reprobe').disabled=!!loading;
   }
@@ -204,16 +205,65 @@ function createExports(){
     $('keep').checked=!!o.keep&&!target;$('cpuFallback').checked=o.fallback!==false;$('strictHdr').checked=!!o.strict_hdr;
     setup(o,format);
   }
+  // Preload and the dialog share one request, including the latest partial result.
+  function probe(refresh=false){
+    if(loading)return loading;
+    if(complete&&!refresh)return Promise.resolve(caps);
+    const progress=new window.__TAURI__.core.Channel();
+    stage='检测设备…';
+    progress.onmessage=({catalog,stage:label})=>{
+      if(loading!==request)return;
+      stage=label+'…';
+      if(!complete)caps=catalog;
+      reportProgress?.();
+    };
+    const request=invoke('export_devices',{refresh,progress}).then(found=>{
+      complete=true;
+      caps=found;
+      return found;
+    }).finally(()=>{
+      loading=null;stage='';
+    });
+    loading=request;
+    return request;
+  }
+  function warmup(){
+    // A silent failure can be retried when the user opens the dialog.
+    probe().catch(e=>console.warn('导出设备预检测失败',e));
+  }
   async function detect(refresh,o,format){
     const token=session;
-    pending=true;update();
-    if(!loading)loading=invoke('export_devices',{refresh}).finally(()=>{loading=null});
-    $('reprobe').disabled=true;$('probeStatus').textContent='检测硬件中…';
-    try{
-      const [found,source]=await Promise.all([loading,target?invoke('export_source',{id:target.id}).catch(()=>null):null]);
-      if(token!==session)return;
-      pending=false;meta=source;caps=found;
+    const job=target;
+    let sourceReady=!job;
+    if(complete&&!refresh&&!loading&&sourceReady)return;
+    function sync(){
       if(edited)render(read(),val('format'));else render(o,format);
+      // Preserve saved hardware options while their tests are still pending.
+      pending=!edited&&!complete&&(
+        val('encoder')!==o.encoder||val('decoder')!==(o.nvdec?'nvdec':o.decoder)||
+        val('motion')!==o.motion||val('scaler')!==(o.resize?.method||'off')||
+        val('hdr')!==o.hdr||!!num('vqe')!==!!o.vqe
+      );
+      update();
+    }
+    const task=probe(refresh);
+    $('reprobe').disabled=true;
+    $('probeStatus').textContent=stage||$('probeStatus').textContent;
+    reportProgress=()=>{
+      if(token!==session)return;
+      $('probeStatus').textContent=stage;
+      if(!complete&&sourceReady)sync();
+    };
+    if(sourceReady)sync();
+    else{pending=true;update();}
+    const source=job?invoke('export_source',{id:job.id}).catch(()=>null).then(found=>{
+      if(token!==session)return;
+      sourceReady=true;meta=found;sync();
+    }):null;
+    try{
+      await Promise.all([task,source]);
+      if(token!==session)return;
+      pending=false;sync();
     }catch(e){
       if(token!==session)return;
       pending=false;update();
@@ -232,11 +282,16 @@ function createExports(){
     panel(false);render(o,settings.format);$('exportDialog').showModal();$('exportBody').scrollTop=0;
     return detect(false,o,settings.format);
   }
-  $('exportDialog').addEventListener('input',()=>edited=true);
-  $('exportDialog').addEventListener('close',()=>{session++});
+  for(const name of ['input','change']){
+    $('exportDialog').addEventListener(name,()=>{
+      edited=true;
+      if(pending&&(!target||meta)){pending=false;update();}
+    });
+  }
+  $('exportDialog').addEventListener('close',()=>{session++;reportProgress=null});
   click('reprobe',()=>detect(true,read(),val('format')));
   click('softwareOnly',()=>{
-    edited=true;
+    edited=true;if(!target||meta)pending=false;
     const o=read();
     if(o.resize)o.resize.method='cpu';
     if(o.motion!=='off')o.motion='cpu';
@@ -271,5 +326,5 @@ function createExports(){
     }else{load({format,export:options});duration();}
     $('exportDialog').close()
   });
-  return {load,open,summary,result,description,fps,initial,settings:()=>current}
+  return {load,open,warmup,summary,result,description,fps,initial,settings:()=>current}
 }
