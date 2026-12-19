@@ -1,8 +1,8 @@
 #meters{
   --mono:"Cascadia Mono","SFMono-Regular",Consolas,monospace;
-  display:flex;align-items:center;justify-content:center;min-width:0;
+  display:flex;align-items:center;justify-content:center;min-width:0;padding-inline:32px;
 }
-#monitor{height:70%;gap:0;border-radius:9px;cursor:pointer}
+#monitor{height:70%;max-width:100%;gap:0;border-radius:9px;cursor:pointer}
 #monitor:hover{background:var(--fill)}
 #monitor:active{transform:scale(.99)}
 [data-level]{--signal:#4280c9}
@@ -13,10 +13,11 @@
 [data-theme=dark] [data-level=normal]{--signal:#5bdaaa}
 [data-theme=dark] [data-level=warm]{--signal:#ffd352}
 [data-theme=dark] [data-level=high]{--signal:#ff7866}
-.meter{display:inline-flex;align-items:center;justify-content:center;width:126px;gap:7px;height:27px}
+.meter{display:inline-flex;align-items:center;justify-content:center;width:126px;min-width:0;padding-inline:8px;gap:7px;height:27px}
 .meter+.meter{border-left:1px solid var(--line)}
 .meter>*{pointer-events:none}
-.meterNumber{display:grid;text-align:left;gap:2px;min-width:30px;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.meterNumber{display:grid;flex-shrink:0;text-align:left;gap:2px;min-width:30px;font-family:var(--mono);font-variant-numeric:tabular-nums}
+.meter .spark{flex-shrink:1;min-width:18px}
 .meterNumber small{font:600 10px/1.1 var(--mono);color:var(--secondary);letter-spacing:.04em}
 .meterNumber b{font:600 13px/1.1 var(--mono)}
 .gauge{width:23px;height:23px;transform:rotate(-90deg);stroke-width:2.7}

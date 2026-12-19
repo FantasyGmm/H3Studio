@@ -1,6 +1,13 @@
 'use strict';
 
-function outputDimensions(s){
+function scaledDimensions(input,percent){
+  return input.map(v=>Math.round(v*percent/200)*2);
+}
+function outputDimensions(s,input){
+  const size=input||generatedDimensions(s);
+  return s.export?.resize?scaledDimensions(size,s.export.resize.percent):size;
+}
+function generatedDimensions(s){
   const {width,height}=s,up=s.extensions?.upscale;
   if(!up)return [width,height];
   if(up.size)return up.size;
@@ -8,10 +15,13 @@ function outputDimensions(s){
   return [width,height].map(v=>Math.max(32,Math.round(Math.fround(v*Math.fround(up.scale))/32)*32));
 }
 
+function supportedWindow(w){
+  return !!w&&Array.from($('blend').options).some(option=>option.value===w.blend);
+}
 function describeExtensions(ext={}){
   const {draft,sparse,window:w,strict,serve,upscale:u}=ext;
   return [draft&&('草稿 '+draft.scale+'× · '+(draft.steps?draft.steps+' 步':'自动')),
-    sparse?'稀疏 '+sparse+' 潜帧':'',w&&('滑窗 '+w.frames+' / 重叠 '+w.overlap+' · '+w.blend),
+    sparse?'稀疏 '+sparse+' 潜帧':'',supportedWindow(w)&&('滑窗 '+w.frames+' / 重叠 '+w.overlap+' · '+w.blend),
     strict&&'严格显存',serve&&'常驻引擎',u&&('3D 超分 '+(u.size?u.size.join(' × '):u.scale+'×'))].filter(Boolean).join('　');
 }
 
@@ -80,6 +90,7 @@ function createExtensions(){
       const enabled=toggle.checked&&!toggle.disabled;
       for(const el of block.querySelectorAll('input:not([type=checkbox]),select,button'))el.disabled=!enabled;
     }
+    $('overlap').max=num('windowFrames')-1;
     $('upMode').options[0].disabled=!caps.scale;
     $('upMode').options[1].disabled=!caps.size;
     if(caps.upscale&&!caps[$('upMode').value]){
@@ -103,10 +114,11 @@ function createExtensions(){
     $('draftSteps').value=draft?.steps||'';
     $('sparseOn').checked=!!sparse;
     $('sparse').value=sparse||2;
-    $('windowOn').checked=!!w;
-    $('windowFrames').value=w?.frames??39;
-    $('overlap').value=w?.overlap??22;
-    $('blend').value=w?.blend??'pin';
+    const valid=supportedWindow(w);
+    $('windowOn').checked=valid;
+    $('windowFrames').value=valid?w.frames:39;
+    $('overlap').value=valid?w.overlap:22;
+    $('blend').value=valid?w.blend:'pin';
     $('upscaleOn').checked=!!u;
     $('upDir').value=u?.dir??'';
     $('upMode').value=u?.size||(!u&&caps.size&&!caps.scale)?'size':'scale';

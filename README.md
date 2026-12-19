@@ -2,7 +2,7 @@
 
 基于 **Tauri 2 + Rust** 的本地视频生成桌面应用，为 [nihui/h3-ncnn-vulkan](https://github.com/nihui/h3-ncnn-vulkan) 提供中文图形界面。支持文生视频、关键帧和多模态参考素材，可以在同一个窗口管理队列、预览成片和重新导出。
 
-[创作与导出](docs/USAGE.md) · [构建与测试](docs/DEVELOPMENT.md) · [上游引擎](https://github.com/nihui/h3-ncnn-vulkan/releases)
+[创作与导出](docs/USAGE.md) · [视频增强与硬件配置](docs/VIDEO.md) · [MCP 接入](docs/MCP.md) · [构建与测试](docs/DEVELOPMENT.md) · [上游引擎](https://github.com/nihui/h3-ncnn-vulkan/releases)
 
 ![H3 Studio 创作界面，左侧是生成参数，右侧是预览区与任务队列](docs/images/home.png)
 
@@ -19,14 +19,16 @@
 
 - **创作**　指定首尾帧和中间帧，组合图片、参考视频、音频与 LoRA。支持从已有任务复用参数。
 - **队列**　串行生成，支持暂停队列、取消任务、查看日志及恢复等待中的任务。引擎支持时可显示逐步预览。
-- **内置引擎**　从 [BF16 优化与扩展分支](https://github.com/FantasyGmm/h3-ncnn-vulkan/tree/codex/studio-bf16-extensions) 的[锁定提交](ci/engine.lock)构建。支持草稿与细化、稀疏注意力、滑窗、严格显存、常驻进程和 3D 潜空间超分。切换到其他 H3 引擎后，不支持的项目会变灰。
+- **导出放大**　在导出或重新导出时选择 1.5× 至 4× 放大，菜单只显示当前环境可用的放大方式。
+- **Agent 控制**　设置里可开启本机 MCP，配置复制到客户端后可从 Agent 加任务、查进度、取消、重试或重新导出。
+- **内置引擎**　从 [BF16 优化与扩展分支](https://github.com/FantasyGmm/h3-ncnn-vulkan/tree/codex/studio-bf16-extensions) 的[锁定提交](ci/engine.lock)应用 [原生帧数补丁](ci/engine-native.patch)后构建。支持草稿与细化、稀疏注意力、滑窗、严格显存、常驻进程和 3D 潜空间超分。切换到其他 H3 引擎后，不支持的项目会变灰。
 - **硬件监控**　标题栏显示负载环和趋势线，点击查看显存、温度、功耗、频率、磁盘、网络与编解码数据。可选择显示项目、设置固定刷新间隔或关闭采集。
 - **导出**　支持 MP4、MOV、MKV、WebM、AVI、MPEG-TS，输出帧率可设为 1 至 120 FPS。可保留无损母片，方便多次导出。
-- **硬件加速**　可独立选择 CPU 或 NVIDIA 光流插帧、CPU 或 NVENC 编码。支持部分成片的 NVDEC 解码、AMD AMF 双倍插帧和可关闭的 CPU 回退。可用功能取决于 FFmpeg 构建、驱动及显卡。
+- **硬件加速**　独立选择解码、插帧、超分、HDR 和编码。支持 NVIDIA VFX、NVDEC / NVENC、AMD AMF、Intel VPL / QSV 和通用 Vulkan 路径。界面只显示当前环境可用的选项，可一键切换纯 CPU 或按环节自动回退。详见[视频增强](docs/VIDEO.md)。
 
 ## 下载桌面应用
 
-在 [最新正式版](https://github.com/FantasyGmm/H3Studio/releases/latest) 的 Assets 中下载对应平台的文件。发布页提供 SHA-256 校验值。1.6.0 起的 CI 安装包包含引擎。模型和 FFmpeg 需单独准备。旧版用户可保留原来的模型、引擎和数据。
+在 [最新正式版](https://github.com/FantasyGmm/H3Studio/releases/latest) 的 Assets 中下载对应平台的文件。发布页提供 SHA-256 校验值。1.6.0 起的 CI 安装包包含引擎。模型和 FFmpeg 需单独准备。1.7.0 起 Windows 包同时提供处理程序和 Intel VPL 开源调度库。RTX AI 增强需另装 [NVIDIA VFX 运行库](docs/VIDEO.md#windows-安装)。旧版用户可保留原来的模型、引擎和数据。
 
 | 平台 | 使用方式 |
 | --- | --- |

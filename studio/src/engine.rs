@@ -322,7 +322,9 @@ impl Progress {
         if let Some(s) = l.strip_prefix("Estimated selected peak ") {
             self.peak = s.to_owned()
         }
-        let sample = if let Some(s) = l.strip_prefix("[PREVIEW] step=") {
+        let sample = if let Some(s) = l.strip_prefix("video VAE ") {
+            Some(("音视频解码", s))
+        } else if let Some(s) = l.strip_prefix("[PREVIEW] step=") {
             Some(("去噪", s))
         } else if let Some((label, rest)) = l.strip_prefix("DiT[").and_then(|s| s.split_once("] "))
         {
@@ -345,6 +347,10 @@ impl Progress {
             self.stage = stage.into();
             self.step = n;
             self.total = m;
+            if stage == "音视频解码" {
+                self.seconds = 0.;
+                return;
+            }
             self.seconds = l
                 .split_whitespace()
                 .rev()
@@ -383,6 +389,9 @@ impl Progress {
             || l.starts_with("loading vae/decoder")
             || l.starts_with("loading audio_vae/decoder")
         {
+            self.step = 0;
+            self.total = 0;
+            self.seconds = 0.;
             "音视频解码"
         } else if l.starts_with("VAE and media") {
             "封装成片"

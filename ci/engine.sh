@@ -3,6 +3,9 @@
 set -euo pipefail
 sha=$(tr -d '[:space:]' <ci/engine.lock)
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+git -C engine-checkout apply --check "$PWD/ci/engine-native.patch"
+git -C engine-checkout apply "$PWD/ci/engine-native.patch"
+patch_sha=$(git hash-object --no-filters ci/engine-native.patch)
 out="$PWD/engine-install"
 export CFLAGS="-ffile-prefix-map=$PWD=."
 extra=()
@@ -44,4 +47,4 @@ if [[ "$RUNNER_OS" == macOS ]]; then
   cp MoltenVK/LICENSE "$licenses/MoltenVK-LICENSE.txt"
   lipo "$out/bin/h3-ncnn-vulkan" -verify_arch arm64
 fi
-printf '%s\n' "$sha" > "$out/REVISION"
+printf '%s\nnative %s\n' "$sha" "$patch_sha" > "$out/REVISION"

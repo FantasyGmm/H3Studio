@@ -24,7 +24,7 @@
   </div>
   <button class="icon" id="theme" aria-label="切换主题"><i data-i="moon"></i><i data-i="sun"></i></button>
   <button class="icon" id="settings" title="设置" aria-label="设置"><i data-i="settings"></i></button>
-  <div class="windows"><button id="min" title="最小化"><i data-i="minus"></i></button><button id="max" title="最大化"><i data-i="square"></i></button><button id="close" title="关闭"><i data-i="x"></i></button></div>
+  <div class="windows"><button id="min" title="最小化"><i data-i="minus"></i></button><button id="max" title="最大化" aria-label="最大化"><i data-i="square"></i></button><button id="close" title="关闭"><i data-i="x"></i></button></div>
 </header>
 <main>
   <section class="panel editor">
@@ -144,39 +144,66 @@
   <div class="exportBottom"><button class="soft" id="estimate"><i data-i="chip"></i>估算内存</button><button class="soft" data-close>取消</button><button class="primary" id="applyAdvanced">应用</button></div>
 </dialog>
 <dialog id="exportDialog" aria-labelledby="exportTitle">
-  <div class="heading"><h2 id="exportTitle">导出设置</h2><button class="icon" aria-label="关闭" data-close><i data-i="x"></i></button></div>
-  <div class="tabs encoderSwitch" role="group" aria-label="编码方式">
-    <button id="cpu" aria-pressed="true"><i data-i="chip"></i>软件编码 · CPU</button>
-    <button id="nvenc" aria-pressed="false"><i data-i="gpu"></i>硬件编码 · NVENC</button>
+  <div class="heading">
+    <h2 id="exportTitle">导出设置</h2>
+    <span id="probeStatus" role="status"></span>
+    <button id="softwareOnly" class="small" title="解码、处理和编码全部使用 CPU"><i data-i="chip"></i>纯 CPU</button>
+    <button id="reprobe" class="icon" aria-label="重新检测硬件" title="重新检测硬件"><i data-i="reset"></i></button>
+    <button class="icon" aria-label="关闭" data-close><i data-i="x"></i></button>
   </div>
-  <div class="cols">
-    <label>封装格式<select id="format">
-      <option value="mp4">MP4</option><option value="mov">MOV</option><option value="mkv">MKV</option>
-      <option value="webm">WebM</option><option value="avi">AVI</option><option value="ts">MPEG-TS</option>
-    </select></label>
-    <label>视频编码<select id="codec"></select></label>
-    <label>输出帧率 · FPS<div class="rate"><select id="fps"></select><input type="number" min="1" max="120" step="0.001" id="customFps" aria-label="自定义帧率" required hidden></div></label>
-    <div><label for="motion">帧率转换</label><div class="rate">
-      <select id="motion"><option value="off">常规 · 重复或丢帧</option><option value="cpu">CPU · 运动补偿</option><option value="nvidia">GPU · NVIDIA 光流</option><option value="amd">GPU · AMD AMF 2×</option></select>
-      <select id="flowQuality" aria-label="光流质量" title="光流质量" hidden><option value="fast">快速</option><option value="medium">均衡</option><option value="slow">精细</option></select>
-    </div></div>
+  <div id="exportTabs" class="tabs encoderSwitch">
+    <button id="codecTab" class="selected" aria-pressed="true"><i data-i="video"></i>编码与封装</button>
+    <button id="effectsTab" aria-pressed="false"><i data-i="gpu"></i>视频增强</button>
   </div>
-  <div id="tuning">
-    <div class="cols">
-      <label>码率控制<select id="rc"></select></label>
-      <label><span id="qualityLabel">质量 · CRF</span><input type="number" required min="0" max="51" id="quality"></label>
-      <label>视频码率 · kbps<input type="number" min="100" max="500000" id="bitrate" required></label>
-      <label>编码预设<select id="speed"></select></label>
-      <label>最大关键帧间隔 · 帧<input type="number" min="1" max="2000" placeholder="自动" id="gop"></label>
-      <label>ProRes 规格<select id="profile"><option value="0">422 Proxy</option><option value="1">422 LT</option><option value="2">422</option><option value="3">422 HQ</option></select></label>
-      <label>像素格式<select id="depth"></select></label>
-      <label>音频<select id="audio"></select></label>
+  <div id="exportBody">
+    <div id="codecPanel">
+      <div class="cols" id="exportBase">
+        <label>硬件设备<select id="device"></select></label>
+        <label>编码器<select id="encoder"></select></label>
+        <label>解码器<select id="decoder"></select></label>
+      </div>
+      <div class="cols">
+      <label>封装格式<select id="format">
+        <option value="mp4">MP4</option><option value="mov">MOV</option><option value="mkv">MKV</option>
+        <option value="webm">WebM</option><option value="avi">AVI</option><option value="ts">MPEG-TS</option>
+      </select></label>
+      <label>视频编码<select id="codec"></select></label>
+      </div>
+      <div id="tuning" class="cols">
+        <label>码率控制<select id="rc"></select></label>
+        <label><span id="qualityLabel">质量 · CRF</span><input type="number" required min="0" max="51" id="quality"></label>
+        <label>视频码率 · kbps<input type="number" min="100" max="500000" id="bitrate" required></label>
+        <label>编码预设<select id="speed"></select></label>
+        <label>最大关键帧间隔 · 帧<input type="number" min="1" max="2000" placeholder="自动" id="gop"></label>
+        <label>ProRes 规格<select id="profile"><option value="0">422 Proxy</option><option value="1">422 LT</option><option value="2">422</option><option value="3">422 HQ</option></select></label>
+        <label>像素格式<select id="depth"></select></label>
+        <label>音频<select id="audio"></select></label>
+      </div>
     </div>
-    <div class="exportSwitches">
-      <div class="row live"><label for="keep">保留 H3 无损母片</label><input type="checkbox" id="keep"></div>
-      <div class="row live" hidden><label for="nvdec">NVDEC 硬件解码</label><input type="checkbox" id="nvdec"></div>
-      <div class="row live" hidden><label for="cpuFallback">硬件失败时回退 CPU</label><input type="checkbox" id="cpuFallback"></div>
+    <div id="effectsPanel" hidden>
+      <div class="cols" id="frameSettings">
+        <label>目标帧率 · FPS<div class="rate"><select id="fps"></select><input type="number" min="1" max="120" step="0.001" id="customFps" aria-label="自定义帧率" required hidden></div></label>
+        <div id="motionGroup"><label for="motion">插帧方式</label><div class="rate">
+          <select id="motion"><option value="off">常规 · 重复或丢帧</option><option value="cpu">CPU · 运动补偿</option><option value="nvidia">GPU · NVIDIA 光流</option><option value="amd">GPU · AMD AMF 2×</option></select>
+          <select id="flowQuality" aria-label="插帧质量" title="插帧质量" hidden><option value="fast">快速</option><option value="medium">均衡</option><option value="slow">精细</option></select>
+        </div></div>
+      </div>
+      <div class="cols">
+        <label>视频放大<select id="scaler"><option value="off">关闭 · 原尺寸</option></select></label>
+        <label>放大倍率<select id="scaleFactor"><option value="150">1.5×</option><option value="200" selected>2×</option><option value="300">3×</option><option value="400">4×</option></select></label>
+        <label>RTX VSR 质量<select id="vsrQuality"><option value="16">快速</option><option value="17">均衡</option><option value="18">高质量</option><option value="19">超高质量</option></select></label>
+        <label>增强强度 · %<input id="strength" type="number" min="0" max="100" required></label>
+        <label>色彩处理<select id="hdr"></select></label>
+        <label>峰值亮度 · nit<input id="peak" type="number" min="400" max="2000" required></label>
+        <label>AMD 画质增强<select id="vqe"><option value="0">关闭</option><option value="10">AMF VQE</option></select></label>
+        <label>VQE 强度 · %<input id="vqeStrength" type="number" min="2" max="40" required></label>
+      </div>
     </div>
+  </div>
+  <div class="exportSwitches">
+    <div class="row live"><label for="keep">保留 H3 无损母片</label><input type="checkbox" id="keep"></div>
+    <div class="row live"><label for="strictHdr">必须输出 HDR</label><input type="checkbox" id="strictHdr"></div>
+    <div class="row live"><label for="cpuFallback">硬件失败时回退 CPU</label><input type="checkbox" id="cpuFallback" checked></div>
   </div>
   <div class="exportBottom"><span id="exportStats"></span><button class="soft" data-close>取消</button><button class="primary" id="applyExport">应用</button></div>
 </dialog>

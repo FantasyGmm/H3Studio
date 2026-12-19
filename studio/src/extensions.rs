@@ -231,6 +231,18 @@ fn scaled(dim: u32, scale: f32) -> u32 {
     (dim as f32 * scale / 32.).round() as u32 * 32
 }
 
+impl Spec {
+    pub fn generated_size(&self) -> [u32; 2] {
+        let base = [self.width, self.height];
+        match &self.extensions.upscale {
+            None => base,
+            Some(up) => up
+                .size
+                .unwrap_or_else(|| base.map(|v| scaled(v, up.scale.unwrap_or(1.)))),
+        }
+    }
+}
+
 // DWD adapters select the engine's own decoder and bypass final latent upscaling.
 // Only inspect the bounded SafeTensors header, never load the weights here.
 fn uses_dwd(path: &Path) -> bool {

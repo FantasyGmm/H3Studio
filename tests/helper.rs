@@ -71,6 +71,13 @@ fn main() {
         return;
     }
     let value = |s| &args[args.iter().position(|a| a == s).unwrap() + 1];
+    if args.iter().any(|a| a=="framecrc"){
+        let (codec, fps, total) = if value("-i").contains(".partial.") {("av1",60,310)} else {("vp9",24,124)};
+        eprintln!("Video: {codec}, yuv420p, 832x480, {fps} fps");
+        println!("#tb 0: 1/{fps}\n#dimensions 0: 832x480\n#codec_id 0: {codec}");
+        for i in 0..total { println!("0, {i}, {i}, 1, 100, 0x0"); }
+        return;
+    }
     if args.iter().any(|a| a == "-vf") {
         let target = args.last().unwrap();
         if value("-vf").contains("fruc_vulkan") {

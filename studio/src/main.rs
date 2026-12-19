@@ -2,6 +2,7 @@
 mod engine;
 mod export;
 mod extensions;
+mod mcp;
 mod monitor;
 mod queue;
 #[cfg(test)]
@@ -27,24 +28,103 @@ fn snapshot(studio: Shared<'_>) -> queue::State {
 fn ready(studio: Shared<'_>) -> bool {
     studio.lock().paths.check().is_ok()
 }
-// Presence checks avoid opening a GPU session at startup. FFmpeg still checks the
-// device, driver and selected codec when a task actually runs.
+#[derive(Default, serde::Serialize)]
+struct Accelerators {
+    nvidia: bool,
+    amd: bool,
+    nvdec: bool,
+    nvenc: bool,
+    vulkan: bool,
+}
+
+// Probe driver presence without allocating GPU memory during inference.
 #[tauri::command]
-fn accelerators() -> serde_json::Value {
-    let installed = |dll: &str| {
-        if cfg!(windows) {
-            std::env::var_os("SystemRoot")
-                .is_some_and(|p| PathBuf::from(p).join("System32").join(dll).is_file())
-        } else {
-            cfg!(target_os = "linux")
+fn accelerators() -> Accelerators {
+    #[cfg(windows)]
+    {
+        let vendors = monitor::adapter_vendors();
+        let nvidia = vendors.contains(&0x10de);
+        let installed = |dll: &str| {
+            std::env::var_os("SystemRoot").is_some_and(|p| {
+                let root = PathBuf::from(p);
+                // The x86 frontend launches a 64-bit FFmpeg under WOW64.
+                let system = if cfg!(target_arch = "x86") && root.join("Sysnative").is_dir() {
+                    "Sysnative"
+                } else {
+                    "System32"
+                };
+                root.join(system).join(dll).is_file()
+            })
+        };
+        Accelerators {
+            nvidia: nvidia && installed("nvofapi64.dll"),
+            amd: vendors.contains(&0x1002) && installed("amfrt64.dll"),
+            nvdec: nvidia && installed("nvcuda.dll"),
+            nvenc: nvidia && installed("nvEncodeAPI64.dll"),
+            vulkan: !vendors.is_empty() && installed("vulkan-1.dll"),
         }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let nvidia = Path::new("/dev/nvidiactl").exists();
+        let amd = fs::read_dir("/sys/class/drm").is_ok_and(|entries| {
+            entries.flatten().any(|entry| {
+                fs::read_to_string(entry.path().join("device/vendor"))
+                    .is_ok_and(|s| s.trim() == "0x1002")
+            })
+        });
+        Accelerators {
+            nvidia,
+            amd,
+            nvdec: nvidia,
+            nvenc: nvidia,
+            vulkan: nvidia || Path::new("/dev/dri").exists(),
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        Accelerators {
+            vulkan: cfg!(target_os = "macos"),
+            ..Default::default()
+        }
+    }
+}
+#[tauri::command]
+async fn export_devices(studio: Shared<'_>, refresh: bool) -> Res<export::probe::Catalog> {
+    let root = studio.root.clone();
+    let data = studio.data.clone();
+    tauri::async_runtime::spawn_blocking(move || export::probe::catalog(&root, &data, refresh))
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn export_source(studio: Shared<'_>, id: u64) -> Res<serde_json::Value> {
+    let src = {
+        let state = studio.lock();
+        let j = state
+            .jobs
+            .iter()
+            .find(|j| j.id == id && !j.active())
+            .ok_or("找不到源视频")?;
+        j.master
+            .as_ref()
+            .filter(|p| p.is_file())
+            .or_else(|| {
+                if j.status == "done" {
+                    Some(&j.output)
+                } else {
+                    j.source.as_ref()
+                }
+            })
+            .cloned()
+            .ok_or("找不到源视频")?
     };
-    serde_json::json!({
-        "nvidia":installed("nvofapi64.dll"),
-        "amd":installed("amfrt64.dll"),
-        "nvdec":installed("nvcuda.dll"),
-        "nvenc":installed("nvEncodeAPI64.dll")
-    })
+    let exe = export::ffmpeg(&studio.root)?;
+    let cache = studio.data.join("cache");
+    tauri::async_runtime::spawn_blocking(move||{
+        let meta=export::source::Source::read(&exe,&src,&cache,||true)?;
+        Ok(serde_json::json!({"size":meta.size,"fps":meta.fps(),"duration":meta.duration,"codec":meta.codec,"depth":if meta.ten{10}else{8},"hdr":meta.hdr(),"linear":meta.transfer==8,"rgb":meta.matrix==0}))
+    }).await.map_err(|e|e.to_string())?
 }
 #[tauri::command]
 fn configure(studio: Shared<'_>, paths: Paths) -> Res<()> {
@@ -66,6 +146,13 @@ async fn engine_features(studio: Shared<'_>) -> Res<extensions::Capabilities> {
 async fn add(studio: Shared<'_>, spec: Spec) -> Res<u64> {
     let studio = studio.inner().clone();
     tauri::async_runtime::spawn_blocking(move || studio.enqueue(spec))
+        .await
+        .map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn retry(studio: Shared<'_>, id: u64) -> Res<u64> {
+    let studio = studio.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || studio.retry(id))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -283,6 +370,13 @@ fn main() {
     let root = project();
     let testing = cfg!(feature = "desktop-test");
     let data = root.join(if testing { "work/qa" } else { "data" });
+    if std::env::args_os().nth(1).is_some_and(|a| a == "--mcp") {
+        if let Err(e) = mcp::stdio(&data) {
+            eprintln!("{e}");
+            std::process::exit(1)
+        }
+        return;
+    }
     for folder in ["logs", "cache", "webview", "tmp", "output"] {
         fs::create_dir_all(data.join(folder)).unwrap();
     }
@@ -299,9 +393,12 @@ fn main() {
         std::env::set_var(k, data.join("tmp"));
     }
     let studio = Studio::load(&root, data.clone());
+    let control = mcp::Control::default();
+    tauri::async_runtime::block_on(async { control.restore(&studio) });
     let worker = studio.clone();
     let app = tauri::Builder::default()
         .manage(studio.clone())
+        .manage(control)
         .manage(monitor::Control::default())
         .setup(move |app| {
             for j in &worker.lock().jobs {
@@ -349,12 +446,17 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             snapshot,
             monitor::set_monitor,
+            mcp::ipc::mcp_settings,
+            mcp::ipc::set_mcp,
             ready,
             engine_features,
             bundled_engine,
             accelerators,
+            export_devices,
+            export_source,
             configure,
             add,
+            retry,
             reexport,
             action,
             log_text,

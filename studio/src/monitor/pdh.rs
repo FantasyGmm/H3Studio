@@ -26,9 +26,29 @@ impl CpuTime {
     }
 }
 struct Adapter {
+    index: u32,
+    device: u32,
+    vendor: u32,
     name: String,
     luid: String,
     capacity: u64,
+}
+pub(crate) fn adapter_vendors() -> Vec<u32> {
+    adapters(None).into_iter().map(|a| a.vendor).collect()
+}
+pub(crate) fn gpu_devices() -> Vec<(u32, u32, String, String)> {
+    let mut all = adapters(None);
+    all.sort_by_key(|a| a.index);
+    all.into_iter()
+        .map(|a| {
+            (
+                a.index,
+                a.vendor,
+                format!("{:04x}-{:04x}-{}", a.vendor, a.device, a.luid),
+                a.name,
+            )
+        })
+        .collect()
 }
 fn adapters(vendor: Option<u32>) -> Vec<Adapter> {
     unsafe {
@@ -46,6 +66,9 @@ fn adapters(vendor: Option<u32>) -> Vec<Adapter> {
             }
             let id = desc.AdapterLuid;
             devices.push(Adapter {
+                index,
+                device: desc.DeviceId,
+                vendor: desc.VendorId,
                 name: String::from_utf16_lossy(&desc.Description)
                     .trim_end_matches('\0')
                     .into(),
@@ -245,6 +268,9 @@ mod tests {
     fn only_use_adapters_that_have_matching_counters() {
         let devices = ["luid_1_", "luid_2_"].map(|id| super::Adapter {
             name: "GPU".into(),
+            index: 0,
+            device: 0,
+            vendor: 0x10de,
             luid: id.into(),
             capacity: 32,
         });

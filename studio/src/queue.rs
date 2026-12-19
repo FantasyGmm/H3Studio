@@ -1,3 +1,4 @@
+mod media;
 use crate::worker::{self, Reply, Worker};
 use crate::{engine::*, export};
 use serde::{Deserialize, Serialize};
@@ -40,6 +41,12 @@ pub struct Job {
     pub actual_export: Option<export::Export>,
     #[serde(default)]
     pub source_fps: Option<u32>,
+    #[serde(default)]
+    pub source_size: Option<[u32; 2]>,
+    #[serde(default)]
+    pub fallback_reasons: Vec<String>,
+    #[serde(default)]
+    pub target_frames: Option<u64>,
 }
 impl Job {
     pub fn active(&self) -> bool {
@@ -63,7 +70,7 @@ pub struct State {
     pub warning: String,
 }
 pub struct Studio {
-    root: PathBuf,
+    pub(crate) root: PathBuf,
     pub data: PathBuf,
     inner: Mutex<State>,
     wake: Condvar,
@@ -129,11 +136,24 @@ impl Studio {
     }
     pub fn enqueue(&self, spec: Spec) -> Res<u64> {
         spec.validate()?;
-        self.insert(spec, None, None)
+        self.insert(spec, None, None, None)
+    }
+    pub fn retry(&self, id: u64) -> Res<u64> {
+        let j = self
+            .lock()
+            .jobs
+            .iter()
+            .find(|j| j.id == id && !j.active())
+            .cloned()
+            .ok_or("找不到已结束的任务")?;
+        if j.source.is_none() {
+            j.spec.validate()?;
+        }
+        self.insert(j.spec, j.source, j.source_fps, j.source_size)
     }
     pub fn reexport(&self, id: u64, format: String, options: export::Export) -> Res<u64> {
         options.validate(&format)?;
-        let (mut spec, source, fps) = {
+        let (mut spec, source, fps, size) = {
             let state = self.lock();
             let j = state
                 .jobs
@@ -164,15 +184,33 @@ impl Studio {
             } else {
                 j.source_fps.unwrap_or(24000)
             };
-            (j.spec.clone(), video.clone(), fps)
+            let base = j.source_size.unwrap_or_else(|| j.spec.generated_size());
+            let size = if Some(video) == j.master.as_ref() {
+                j.spec.generated_size()
+            } else if j.status == "done" {
+                j.spec
+                    .export
+                    .as_ref()
+                    .map_or(Ok(base), |o| o.output_size(base))?
+            } else {
+                base
+            };
+            (j.spec.clone(), video.clone(), fps, size)
         };
         spec.format = format;
         spec.export = Some(options);
-        self.insert(spec, Some(source), Some(fps))
+        self.insert(spec, Some(source), Some(fps), Some(size))
     }
-    fn insert(&self, spec: Spec, source: Option<PathBuf>, source_fps: Option<u32>) -> Res<u64> {
+    fn insert(
+        &self,
+        spec: Spec,
+        source: Option<PathBuf>,
+        source_fps: Option<u32>,
+        source_size: Option<[u32; 2]>,
+    ) -> Res<u64> {
         if let Some(options) = &spec.export {
             options.validate_input(source_fps.unwrap_or(24000))?;
+            options.output_size(source_size.unwrap_or_else(|| spec.generated_size()))?;
             if options.nvdec && source.is_none() {
                 return Err("NVDEC 仅用于重新导出压缩成片".into());
             }
@@ -220,7 +258,10 @@ impl Studio {
                 master: None,
                 encoded: None,
                 actual_export: None,
+                fallback_reasons: Vec::new(),
+                target_frames: None,
                 source_fps,
+                source_size,
             },
         );
         self.save(&mut state);
@@ -412,72 +453,10 @@ impl Studio {
             path
         };
         if let (Some(options), Some(exe)) = (&s.export, exe) {
-            let partial = job.output.with_extension(format!("partial.{}", s.format));
-            if partial.exists() {
-                return Err("临时输出文件已存在".into());
+            if options.gpu() {
+                worker.take();
             }
-            let mut attempt = options.clone();
-            let mut retried = false;
-            let mut log = File::options()
-                .create(true)
-                .append(true)
-                .open(self.log(id))
-                .map_err(err)?;
-            loop {
-                let cmd = attempt.command(s, &exe, &input, &partial, cache)?;
-                let stage = attempt.stage();
-                {
-                    let mut state = self.lock();
-                    let j = state
-                        .jobs
-                        .iter_mut()
-                        .find(|j| j.id == id && j.status == "running")
-                        .ok_or("已取消")?;
-                    j.encoded = Some(0);
-                    j.preview = None;
-                    j.progress.stage = stage.clone();
-                    if retried {
-                        j.actual_export = Some(attempt.clone());
-                    }
-                }
-                writeln!(
-                    log,
-                    "FFmpeg · {stage} · {} · {} · {} bit · {} fps",
-                    if attempt.nvdec { "NVDEC" } else { "CPU 解码" },
-                    attempt.encoder_name()?,
-                    attempt.depth,
-                    attempt.fps as f64 / 1000.
-                )
-                .map_err(err)?;
-                let Err(e) = self.run_process(job, cmd, None, &partial) else {
-                    break;
-                };
-                if partial.is_file() {
-                    fs::remove_file(&partial).map_err(err)?;
-                }
-                if !self
-                    .lock()
-                    .jobs
-                    .iter()
-                    .any(|j| j.id == id && j.status == "running")
-                {
-                    return Err("已取消".into());
-                }
-                if !attempt.retry_software(&e) {
-                    return Err(format!("{stage}失败 · {e}"));
-                }
-                retried = true;
-                writeln!(log, "硬件加速失败，回退重试 · {e}").map_err(err)?;
-            }
-            if job.output.exists() {
-                return Err("输出路径已被占用".into());
-            }
-            fs::rename(&partial, &job.output).map_err(err)?;
-            if job.source.is_none() && !options.keep && fs::remove_file(&input).is_ok() {
-                if let Some(j) = self.lock().jobs.iter_mut().find(|j| j.id == id) {
-                    j.master = None;
-                }
-            }
+            self.export_video(job, options, &exe, &input, cache)?;
         }
         Ok(())
     }
@@ -674,7 +653,9 @@ impl Studio {
                         .strip_prefix("frame=")
                         .and_then(|s| s.trim().parse::<u64>().ok())
                     {
-                        let total = j.spec.export.as_ref().unwrap().frame_count(&j.spec);
+                        let total = j.target_frames.unwrap_or_else(|| {
+                            j.spec.export.as_ref().unwrap().frame_count(&j.spec)
+                        });
                         j.encoded = Some((frame.saturating_mul(100) / total).min(99) as u32);
                     }
                     if line.split_once('=').is_some_and(|(k, _)| {

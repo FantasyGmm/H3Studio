@@ -42,29 +42,46 @@
 
 ![采样增强与滑动窗口](images/sampling.png)
 
+单段可选 22 至 345 帧，每档增加 17 帧。原生帧率为 24 FPS，345 帧约为 14.38 秒。多段关键帧按段设置帧数。
+
+### 本机 MCP
+
+在「设置 → 引擎与路径」开启「允许 MCP 控制」并保存。点击「复制配置」获取程序路径和参数。详见 [MCP 使用说明](MCP.md)。
+
 ## 导出
 
 ![导出设置](images/export.png)
 
-单击「生成视频」上方的「导出设置」，选择「软件编码 · CPU」或「硬件编码 · NVENC」。默认采用 CPU、MP4、H.264、24 FPS、CRF 18 和 AAC 192 kbps。作品库中的向上箭头可把已有视频另存为新格式，无需重新生成。每个队列任务单独保存编码设置，旧版任务继续使用原有设置。
+打开「导出设置」，在「编码与封装」选择编码器、格式和码率。有可用的硬件解码器时才显示解码选项。在「视频增强」设置目标帧率、插帧、放大和色彩。默认采用 CPU、MP4、H.264、24 FPS、CRF 18 和 AAC 192 kbps。新增效果默认关闭。作品库中的向上箭头可把已有视频另存为新格式，无需重新生成。设备要求及可选组件见[视频增强与硬件配置](VIDEO.md)。
 
-**RTX 5080 导出 AV1**　选择「硬件编码 · NVENC」→「MP4」→「AV1」。可从 P4 均衡、CQ 24 开始试，若需要更高画质可降低 CQ。NVENC 只负责成片的视频编码，H3 推理仍由原引擎完成。
+**RTX 5080 导出 AV1**　选择「NVIDIA · NVENC」→「MP4」→「AV1」。可从 P4 均衡、CQ 24 开始试，若需要更高画质可降低 CQ。导出设置不会更换 H3 推理引擎。
 
-- NVENC 支持 H.264、H.265 和 AV1，具体取决于显卡和驱动。MP4、MKV 支持这三种编码，WebM 支持 AV1，MOV 和 MPEG-TS 支持 H.264、H.265。AVI 使用软件编码。
-- 可选 8 bit 或 10 bit、P1 至 P7 预设、恒定质量 CQ、可变码率 VBR 或固定码率 CBR。P1 优先速度，P7 优先质量。VBR 和 CBR 的码率单位均为 kbps。10 bit 输出无法补回源片缺少的色彩精度。
+- NVENC、AMF 和 QSV 按设备分别检测 H.264、H.265 和 AV1 及其可用位深。MP4、MKV 支持这三种编码，WebM 支持 AV1，MOV 和 MPEG-TS 支持 H.264、H.265。AVI 使用软件编码。
+- 按设备选择 8 bit 或 10 bit、恒定质量、可变码率 VBR 或固定码率 CBR。NVENC 使用 P1 至 P7 和 CQ，AMF 使用速度、均衡、画质和 QP，QSV 使用速度预设和 ICQ。VBR 和 CBR 的码率单位均为 kbps。
 - 新任务默认勾选「硬件失败时回退 CPU」。硬件加速失败时，程序会从同一份源片重试导出，优先切换出错的环节，保留其他可用的加速。插帧失败时使用 CPU 运动补偿。NVENC 失败时保留编码格式、帧率和位深，改用软件均衡预设，CQ 换成 CRF，码率模式改用目标码率。不同编码器的质量值不完全等价。队列会标记「已回退」，详情记录请求参数、实际参数和错误日志。取消任务不会触发回退。需要严格指定硬件时可关闭此选项。
+
+### 视频放大
+
+「导出设置 → 视频增强 → 视频放大」可选择 1.5×、2×、3× 或 4×。底部显示最终尺寸，任一边不超过 8192 像素。放大在插帧之后、编码之前进行。保留无损母片后，可多次从原始尺寸导出。没有母片时以当前成片为源，重新导出默认关闭放大。原生 VP9 直接输出不经过这些滤镜。
+
+- 普通 CPU 使用 Lanczos。通用 GPU 采用 Vulkan 与 `libplacebo` 的 EWA Lanczos。NVIDIA CUDA 使用 `scale_cuda`。这些方法无须另下模型。
+- AMD 使用 [AMF 超分](https://github.com/GPUOpen-LibrariesAndSDKs/AMF/wiki/FFmpeg-and-AMF-HW-Acceleration)。需要兼容的驱动和带 `sr_amf` 的 FFmpeg。
+- RTX VSR · AI 通过可选的 NVIDIA VFX 组件运行。兼容旧版 FFmpeg 的 `vsr_cuda` 和 `vsr_drv_cuda` 选项仍独立保留。Intel 支持 QSV 常规缩放和可选的 VPL AI 超分。
+- 实际运行时仍取决于设备、驱动及像素格式。启用硬件回退后，放大失败会尝试 CPU Lanczos，并保留可用的硬件编码。查看任务详情确认实际使用的方法。
 
 ### 插帧与解码
 
-H3 原生按 24 FPS 生成。导出支持 1 至 120 FPS，预设包含 23.976、29.97、59.94 等分数帧率。普通转换会复制或丢弃帧。输出帧率高于源片时，可在「帧率转换」独立选择插帧方式，搭配软件或 NVENC 编码。插帧在遮挡、快速运动、切镜时可能产生伪影。
+H3 原生按 24 FPS 生成。导出支持 1 至 120 FPS，预设包含 23.976、29.97、59.94 等分数帧率。普通转换会复制或丢弃帧。输出帧率高于源片时，可在「视频增强 → 插帧方式」独立选择插帧方式，搭配任意兼容的编码器。插帧在遮挡、快速运动、切镜时可能产生伪影。
 
 | 方式 | 使用条件 |
 | --- | --- |
 | CPU · 运动补偿 | FFmpeg `minterpolate`，无需额外模型 |
-| GPU · NVIDIA 光流 | [FFmpeg fruc_vulkan](https://ffmpeg.org/ffmpeg-filters.html#fruc_005fvulkan)，显卡和驱动需提供 `VK_NV_optical_flow`。支持自定义目标帧率 |
+| RTX VFG · AI 插帧 | 在支持的 RTX 设备上使用 NVIDIA VFX，支持 24 → 60 FPS 及分数帧率 |
+| Intel VPL · AI 插帧 | 需要驱动支持 AI 插帧，QSV 常规帧率转换单独列出 |
+| NVIDIA 光流 | [FFmpeg fruc_vulkan](https://ffmpeg.org/ffmpeg-filters.html#fruc_005fvulkan)，显卡和驱动需提供 `VK_NV_optical_flow` |
 | GPU · AMD AMF 2× | [FFmpeg frc_amf](https://ffmpeg.org/ffmpeg-filters.html#frc_005famf)，仅在支持的环境和两倍帧率时提供，例如 24 → 48 FPS |
 
-RTX 5080 可先试「60 FPS → GPU · NVIDIA 光流 → 均衡」，配合 AV1 NVENC。GPU 插帧另有快速、精细两档。Windows 通过本机驱动文件筛选硬件选项，具体支持情况由 FFmpeg 导出时确认。重新导出 H.264、H.265、AV1、VP9 压缩成片时可以单独启用 NVDEC 解码。若保留了 H3 无损母片则优先从母片读取，使用 CPU 解码。解码、插帧和编码之间可能有显存与内存拷贝。
+重新导出 H.264、H.265、AV1、VP9 压缩成片时可以单独启用对应显卡的解码器。若保留了 H3 无损母片则优先从母片读取，使用 CPU 解码。解码、插帧和编码之间可能有显存与内存拷贝。
 
 ### 封装与编码
 

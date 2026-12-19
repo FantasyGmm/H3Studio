@@ -13,6 +13,7 @@ if ($EngineModel) {
     $env:H3_STUDIO_REAL_MODEL = (Resolve-Path -LiteralPath $EngineModel).Path
     $testArgs += @('--test-threads=1')
 } else { $testArgs += @('--skip','local_engine_smoke') }
+if (!$env:H3_MEDIA_VERIFY) { $testArgs += @('--skip','real_enhancement') }
 if (!$Nvenc) { $testArgs += @('--skip','hardware_nvenc') }
 if (!$OpticalFlow) { $testArgs += @('--skip','hardware_optical_flow') }
 if (!$Monitor) { $testArgs += @('--skip','hardware_monitor_live') }

@@ -15,7 +15,7 @@ function createMonitor(){
   let options={enabled:saved?.enabled!==false,interval:[1000,2000,5000,10000].includes(saved?.interval)?saved.interval:2000,keys:selected.length?selected:defaults};
   const bar=$('monitor'),tip=$('meterTip'),panel=$('monitorPanel'),enabled=$('monitorEnabled');
   let data={},history=[],latest,hover='',ready=false,interval=0;
-  let draft=new Set(),visibleKeys='',tipTimer;
+  let draft=new Set(),visibleKeys='',tipTimer,capacity=1;
   const format=(v,d=0)=>Number(v.toFixed(d)).toString();
   function speed(x){
     let i=0;
@@ -74,9 +74,7 @@ function createMonitor(){
     return '<svg class="gauge" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="9.5" pathLength="100" stroke-dasharray="'+ratio.toFixed(2)+' 100"'+(ratio===0?' opacity="0"':'')+'/></svg>'
   }
   function renderBar(){
-    const space=$('meters').clientWidth-76;
-    const count=Math.max(1,Math.floor(space/126));
-    const show=options.keys.filter(k=>data[k]).slice(0,count);
+    const show=options.keys.filter(k=>data[k]).slice(0,capacity);
     bar.hidden=!options.enabled||!show.length||!history.length;
     if(bar.hidden){hideTip();return}
     const key=show.join(',');
@@ -116,7 +114,7 @@ function createMonitor(){
     if(!m||!target||panel.open)return hideTip();
     const rect=target.getBoundingClientRect();
     tip.hidden=false;
-    tip.textContent=m.label+'　'+m.text+(m.detail?'\\n'+m.detail:'');
+    tip.textContent=m.label+'　'+m.text+(m.detail?'\n'+m.detail:'');
     tip.style.left=Math.min(innerWidth-tip.offsetWidth/2-12,Math.max(tip.offsetWidth/2+12,rect.left+rect.width/2))+'px'
   }
   bar.onpointerover=e=>{
@@ -131,7 +129,11 @@ function createMonitor(){
     const r=panel.getBoundingClientRect();
     if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)panel.close()
   };
-  new ResizeObserver(renderBar).observe($('meters'));
+  // The content box excludes both draggable margins. Let each chart shrink a little before hiding a metric.
+  new ResizeObserver(([entry])=>{
+    capacity=Math.max(1,Math.floor(entry.contentRect.width/116));
+    renderBar()
+  }).observe($('meters'));
 
   function selectTab(monitor){
     $('paths').hidden=monitor;$('monitorPrefs').hidden=!monitor;

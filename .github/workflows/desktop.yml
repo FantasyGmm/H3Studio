@@ -52,7 +52,7 @@ jobs:
         id: cached
         with:
           path: engine-install
-          key: engine-${{ matrix.platform }}${{ matrix.toolchain }}-${{ steps.lock.outputs.sha }}-${{ hashFiles('ci/engine.sh', 'ci/check_engine.py') }}
+          key: engine-${{ matrix.platform }}${{ matrix.toolchain }}-${{ steps.lock.outputs.sha }}-${{ hashFiles('ci/engine.sh', 'ci/check_engine.py', 'ci/engine-native.patch', 'native/*.cpp', 'ci/media.py') }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         if: steps.cached.outputs.cache-hit != 'true'
         env:
@@ -81,7 +81,7 @@ jobs:
           msystem: UCRT64
           update: true
           install: >-
-            make diffutils perl mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake
+            git make diffutils perl mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-libgomp
       - name: Build Windows worker
         if: runner.os == 'Windows' && steps.cached.outputs.cache-hit != 'true'
@@ -97,6 +97,16 @@ jobs:
             exit 1
           fi
           cp -r /ucrt64/share/licenses/libgomp engine-install/share/licenses/
+      - name: Build optional Windows video helpers
+        if: runner.os == 'Windows' && steps.cached.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 4 --output vpl.zip https://codeload.github.com/intel/libvpl/zip/refs/tags/v2.17.0
+          python ci/media.py engine-install/media --vpl-archive vpl.zip
+      - name: Check Windows video components without graphics drivers
+        if: runner.os == 'Windows'
+        run: python ci/check_media.py engine-install/media
       - name: Build Apple Silicon worker
         if: runner.os == 'macOS' && steps.cached.outputs.cache-hit != 'true'
         run: |
@@ -182,7 +192,7 @@ jobs:
           export H3_TEST_HELPER="$helper"
           cargo +stable test --locked --release --target "$test_target" --manifest-path studio/Cargo.toml -- \
             --include-ignored --skip real_encoders --skip export_queue_and_reuse \
-            --skip hardware_nvenc --skip hardware_optical_flow --skip hardware_monitor_live --skip local_engine_smoke
+            --skip hardware_nvenc --skip hardware_optical_flow --skip hardware_monitor_live --skip local_engine_smoke --skip real_enhancement
 
       - name: Download the matching worker
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333

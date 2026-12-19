@@ -5,6 +5,8 @@ mod apple;
 mod gpu;
 #[cfg(windows)]
 mod pdh;
+#[cfg(windows)]
+pub(crate) use pdh::{adapter_vendors, gpu_devices};
 
 use serde::Serialize;
 use std::{

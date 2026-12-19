@@ -36,7 +36,7 @@ Linux 和 macOS 使用 `engine/h3-ncnn-vulkan` 与 `tools/media/ffmpeg`，也支
 
 ## 内置引擎与外部引擎
 
-引擎代码保存在 [codex/studio-bf16-extensions](https://github.com/FantasyGmm/h3-ncnn-vulkan/tree/codex/studio-bf16-extensions)。分支从 [BF16 加载与内存规划](https://github.com/FantasyGmm/h3-ncnn-vulkan/commit/152e5f6cf7931c708a6b82be16b7e2a1db01219b) 延伸，包含 [采样扩展和 Windows 中文路径修复](https://github.com/FantasyGmm/h3-ncnn-vulkan/commit/1080bff)。CI 仅检出 `ci/engine.lock` 指定的 40 位提交。更新引擎时先在引擎分支验证改动，再单独更新锁文件。如果上游更换了 ncnn，需同步检查工作流中的子模块版本。
+引擎代码保存在 [codex/studio-bf16-extensions](https://github.com/FantasyGmm/h3-ncnn-vulkan/tree/codex/studio-bf16-extensions)。分支从 [BF16 加载与内存规划](https://github.com/FantasyGmm/h3-ncnn-vulkan/commit/152e5f6cf7931c708a6b82be16b7e2a1db01219b) 延伸，包含 [采样扩展和 Windows 中文路径修复](https://github.com/FantasyGmm/h3-ncnn-vulkan/commit/1080bff)。CI 检出 `ci/engine.lock` 指定的 40 位提交，由 `ci/engine.sh` 应用[原生帧数补丁](../ci/engine-native.patch)，保留原始时间频率并将单段帧数限制为 345 帧。缓存键包含补丁内容。打包前核对 REVISION 中的底版提交、补丁 Git blob ID、引擎帮助参数与常驻协议。更新引擎时先在引擎分支验证改动，再单独更新锁文件。如果上游更换了 ncnn，需同步检查工作流中的子模块版本。
 
 CMake 将 `h3_core` 编为静态库。隔离的 C++ 进程通过函数 `h3::generate` 调用它。Rust 管理进程、队列和导出，单次任务可走 CLI，常驻任务通过标准输入输出的 `RUN` 协议传递参数。这样可以在取消时终止推理进程，避免驱动崩溃连带退出界面，也允许 x86 GUI 调用 x64 工作进程。Rust 进程不加载第三方引擎 DLL。
 
@@ -51,6 +51,8 @@ git -C engine-checkout -c core.autocrlf=false submodule update --init --recursiv
 RUNNER_OS=Windows bash ci/engine.sh
 cp -r /ucrt64/share/licenses/libgomp engine-install/share/licenses/
 python ci/check_engine.py engine-install
+python ci/media.py engine-install/media
+python ci/check_media.py engine-install/media
 python ci/package.py x86_64-pc-windows-msvc --bin-dir build/release --engine-install engine-install
 ```
 
@@ -114,3 +116,26 @@ CI 为 Windows x64 和 macOS arm64 分别构建工作进程，按平台、引擎
 Windows x64 上已用 FFmpeg 9.1 Full 和 RTX 5080 验证队列、扩展参数、硬件编解码、监控、光流插帧和回退。使用替代引擎验证不同模型目录之间的进程切换、断线回退、显式拒绝与恢复。界面测试覆盖亮暗主题、两种窗口尺寸、取消、重新排队、重新导出和成片播放。
 
 可选的 `-EngineModel` 测试需要扩展版引擎、FFmpeg 和足够的显存。它在临时目录中创建独立队列，生成两条短片，并取消第三个任务。Windows x64 已实测 BF16 加载、中文提示词与路径、草稿、稀疏注意力、滑窗融合、逐步预览、严格显存拒绝分页、常驻进程复用与显存释放。单独使用 WebM 视频和 WAV 音频作为同一任务的参考素材也已通过引擎生成和完整解码。3D 超分已验证参数和模型文件检查，仍需配套权重验证出片。AMD AMF 成功插帧仍需 AMD 实机测试。
+
+## 可选的视频处理组件
+
+Rust 队列读取原片的帧索引、时间基、像素格式和色彩，通过系统管道串接 FFmpeg 与原生辅助进程。每个任务使用独立缓存，音频从原片映射。编码完成后核对尺寸、帧数、时间轴、编码及 HDR 属性，成功后才将临时文件改名。每次回退仅重建导出流程。设备测试缓存位于 `data/cache/export-devices.json`，保存小帧试验、版本信息和失败原因，不代表所有分辨率的性能上限。
+
+Windows x64 下使用 MinGW-w64 UCRT 的 g++、binutils、CMake、Ninja 和 Python 构建辅助程序。脚本校验 Intel VPL 源码的 SHA-256，编译开源调度库并附带 MIT 许可。可通过 `--vpl-archive` 传入本地的 libvpl 2.17.0 源码 ZIP。构建不要求安装显卡 SDK。两种 Windows 界面均调用 64 位辅助程序。macOS 继续使用独立的 FFmpeg 路径。
+
+```powershell
+python ci/media.py tools/media
+python ci/check_media.py tools/media
+```
+
+运行库安装见[视频增强](VIDEO.md)。本地集成测试可设置 `H3_MEDIA_VERIFY` 指向独立测试目录，`H3_SOURCE` 指定其中的 24 FPS SDR 视频。使用含音频的 H.264 8 位短片，确保测试目录可写。用 `H3_CASES` 选择案例，`H3_REPROBE` 可强制重新探测。示例针对已安装 VFX 的 RTX 设备，缺少 Intel、AMD 运行库时还可运行 `single,preflight,hdrfail,failure,strict,cancel` 故障测试。
+
+```powershell
+. .\env.ps1
+$env:H3_MEDIA_VERIFY = "$root\work\enhance"
+$env:H3_SOURCE = "街区 短片.mp4"
+$env:H3_CASES = "plain,cpu,vsr,vfg,fraction,truehdr,full,vulkan,lut,auto"
+cargo test --locked --release --manifest-path studio/Cargo.toml real_enhancement -- --include-ignored --nocapture
+```
+
+Windows x64 已在 RTX 5080 上实测 VSR、VFG、TrueHDR、硬件编解码、通用 Vulkan 和 CPU 导出。AMD、Intel 的命令构造、模拟能力、界面过滤和硬件缺失时的回退均有测试，其原生硬件效果仍需相应显卡验证。

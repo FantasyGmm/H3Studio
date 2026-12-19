@@ -5,10 +5,15 @@ CI 安装包附带固定版本的 H3 引擎。请在右上角设置中选择已�
 如需使用其他版本，可选择外部引擎。不支持的选项会变灰。模型和 FFmpeg 需单独准备。
 自行编译的纯界面版本可在设置里选择已有引擎。
 
+单段最长 345 帧，原生帧率 24 FPS。导出设置只列出当前环境可用的视频放大方式。
+如需本机 Agent 控制，可在设置中启用 MCP 并复制配置，保持界面运行。
+
 Windows
 将 ZIP 完整解压至可写目录，运行 H3 Studio.exe。需要 WebView2。
 x86 表示 32 位界面，x64 表示 64 位界面。两个包中的 runtime/h3 引擎均需 64 位 Windows。
 默认 MP4 导出需在程序旁放置 tools/media/ffmpeg.exe。
+视频增强支持可选的 NVIDIA VFX、AMD AMF 和 Intel VPL。附带开源 Intel VPL 调度库。驱动与 NVIDIA VFX 运行库需另行准备。
+首次打开导出设置时将检测本机设备，也可选择纯 CPU。组件安装与使用说明见 docs/VIDEO.md。
 
 macOS
 适用于 macOS 13 或更高版本的 Apple Silicon。将 H3 Studio.app 拖到 Applications 后启动。

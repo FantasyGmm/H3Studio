@@ -1,0 +1,75 @@
+diff --git a/src/h3_config.h b/src/h3_config.h
+index 9886c7f..b589f4f 100644
+--- a/src/h3_config.h
++++ b/src/h3_config.h
+@@ -22,8 +22,7 @@ constexpr int kAudioSampleRate = 32000;
+ constexpr int kAudioHop = 800;
+ constexpr int kVideoFps = 24;
+ constexpr int kDefaultFrames = 124;
+-constexpr int kNativeTrainFrames = 345;
+-constexpr int kMaxClipFrames = 725;
++constexpr int kMaxClipFrames = 345;
+ 
+ // The video VAE keeps five latent frames per 17-frame clip. The last
+ // clip contributes a five-frame tail, represented by two latent frames.
+diff --git a/src/main.cpp b/src/main.cpp
+index fc14e71..53366c8 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -26,7 +26,7 @@ void print_usage()
+         "  -o PATH            lossy .webm or lossless .mkv (default: output.webm)\n"
+         "  -i PATH            FL2VA keyframe or Ref2VA image reference (repeat in order)\n"
+         "  -s WIDTH,HEIGHT    output dimensions, multiples of 32\n"
+-        "  -f N               frames at 24 fps, rounded up (repeat per FL2VA segment)\n"
++        "  -f N               frames at 24 fps, rounded up (max 345, repeat per FL2VA segment)\n"
+         "  -l N               scheduler points, including zero (default: 50 or adapter preset)\n"
+         "  -r N               sampling seed (default: 42)\n"
+         "  -m DIR             ncnn model directory (default: models/h3)\n"
+diff --git a/src/transformer.cpp b/src/transformer.cpp
+index 674509f..c547e33 100644
+--- a/src/transformer.cpp
++++ b/src/transformer.cpp
+@@ -26,32 +26,9 @@ Transformer::Transformer(H3ModelSet& models, Component component, const Transfor
+     cos_.create(96, count, 1);
+     sin_.create(96, count, 1);
+     float frequency[16];
+-    float freq_t[16];
+     for (int j = 0; j < 16; j++)
+-    {
+         frequency[j] = 1.f / std::pow(10000.f, (float)j / 16);
+-        freq_t[j] = frequency[j];
+-    }
+-    // RIFLEx (ICML 2025): when extrapolating beyond native 345-frame (~14.4s, span ~578) training
+-    // length, reduce ONLY the single intrinsic temporal frequency (k=8, period ~628) so long
+-    // 20-30s videos never loop or repeat, while leaving <= 14.4s videos 100% bit-exact.
+-    const int v_begin = layout.text_rows + layout.condition_video_rows;
+-    const int v_end = layout.text_rows + layout.video_rows;
+-    if (v_end > v_begin)
+-    {
+-        const double t_span = layout.positions[v_end - 1][0] - layout.positions[v_begin][0];
+-        if (t_span > 580.0)
+-        {
+-            constexpr int kIntrinsicIdx = 8;
+-            const float target = 0.9f * 6.28318530717958647692f / static_cast<float>(t_span);
+-            if (target < freq_t[kIntrinsicIdx])
+-            {
+-                freq_t[kIntrinsicIdx] = target;
+-                std::fprintf(stderr, "[RIFLEx] Long-video temporal RoPE active (span=%.1f, freq_t[%d]: %.6f -> %.6f)\n",
+-                    t_span, kIntrinsicIdx, frequency[kIntrinsicIdx], freq_t[kIntrinsicIdx]);
+-            }
+-        }
+-    }
++
+     for (int i = 0; i < count; i++)
+     {
+         float* cosine = cos_.channel(0).row(i);
+@@ -59,8 +36,7 @@ Transformer::Transformer(H3ModelSet& models, Component component, const Transfor
+         for (int axis = 0; axis < 3; axis++)
+             for (int j = 0; j < 16; j++)
+             {
+-                const float f = axis == 0 ? freq_t[j] : frequency[j];
+-                const float angle = (float)layout.positions[i][axis] * f;
++                const float angle = (float)layout.positions[i][axis] * frequency[j];
+                 const int offset = axis * 16 + j;
+                 cosine[offset] = cosine[offset + 48] = std::cos(angle);
+                 sine[offset] = sine[offset + 48] = std::sin(angle);

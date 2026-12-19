@@ -1,5 +1,7 @@
 use super::*;
+mod enhancement;
 mod extended;
+mod media;
 use std::time::{Duration, Instant};
 
 fn spec() -> Spec {
@@ -166,7 +168,7 @@ fn dimensions_and_frame_grid() {
         s.frames = n;
         assert!(s.validate().is_ok());
     }
-    for n in [0, 21, 24, 344, 346] {
+    for n in [0, 21, 24, 344, 346, 362, 719, 736, 1450] {
         s.frames = n;
         assert!(s.validate().is_err());
     }
@@ -362,6 +364,8 @@ fn matroska_audio_track_numbering() {
 }
 fn options(codec: &str, fps: u32) -> export::Export {
     export::Export {
+        fx: Default::default(),
+        resize: None,
         encoder: export::Encoder::Cpu,
         cbr: false,
         codec: codec.into(),
@@ -478,7 +482,7 @@ fn real_encoders() {
         o.bitrate = bitrate;
         let out = dir.join(format!("成片 {fps}-{codec}.{fmt}"));
         let result = o
-            .command(&s, &exe, &input, &out, &dir)
+            .command(&s, &exe, &input, &out, &dir, s.generated_size())
             .unwrap()
             .output()
             .unwrap();
@@ -538,6 +542,8 @@ fn export_queue_and_reuse() {
     let mut s = spec();
     s.frames = 22;
     s.prompt = "encode".into();
+    s.width = 128;
+    s.height = 96;
     s.format = "mp4".into();
     s.export = Some(options("h264", 30000));
     let wait = |id| {
@@ -562,6 +568,17 @@ fn export_queue_and_reuse() {
         .reexport(id, "webm".into(), options("vp9", 48000))
         .unwrap();
     wait(second);
+    let mut up = options("h264", 24000);
+    up.resize = Some(export::Resize {
+        method: export::Scaler::Cpu,
+        percent: 200,
+    });
+    let third = st.reexport(second, "mp4".into(), up.clone()).unwrap();
+    wait(third);
+    assert_eq!(st.lock().jobs[0].source_size, Some([128, 96]));
+    let fourth = st.reexport(third, "mp4".into(), up).unwrap();
+    wait(fourth);
+    assert_eq!(st.lock().jobs[0].source_size, Some([256, 192]));
     st.close();
     t.join().unwrap();
     fs::remove_dir_all(root).unwrap();
@@ -569,7 +586,14 @@ fn export_queue_and_reuse() {
 #[test]
 fn encoder_compatibility_and_legacy_jobs() {
     let mut json = serde_json::to_value(options("av1", 24000)).unwrap();
-    for k in ["encoder", "cbr", "flow_quality", "fallback", "nvdec"] {
+    for k in [
+        "encoder",
+        "cbr",
+        "flow_quality",
+        "fallback",
+        "nvdec",
+        "resize",
+    ] {
         json.as_object_mut().unwrap().remove(k);
     }
     json["motion"] = true.into();
@@ -614,7 +638,7 @@ fn interpolation_and_fallback_policy() {
     let mut s = spec();
     s.format = "mp4".into();
     let has = |o: &export::Export, f: &str| {
-        o.command(&s, p, p, p, p)
+        o.command(&s, p, p, p, p, s.generated_size())
             .unwrap()
             .get_args()
             .any(|a| a.to_string_lossy().contains(f))
@@ -713,7 +737,9 @@ fn nvenc_arguments_are_explicit() {
         for (bitrate, cbr) in [(0, false), (3200, false), (5800, true)] {
             o.bitrate = bitrate;
             o.cbr = cbr;
-            let cmd = o.command(&s, path, path, path, path).unwrap();
+            let cmd = o
+                .command(&s, path, path, path, path, s.generated_size())
+                .unwrap();
             let args = cmd
                 .get_args()
                 .map(|s| s.to_str().unwrap())
@@ -756,7 +782,7 @@ fn hardware_nvenc() {
         o.cbr = cbr;
         let out = dir.join(format!("nvenc-{codec}-{depth}.mp4"));
         let status = o
-            .command(&s, &exe, &input, &out, &dir)
+            .command(&s, &exe, &input, &out, &dir, s.generated_size())
             .unwrap()
             .output()
             .unwrap();
@@ -845,7 +871,7 @@ fn hardware_optical_flow() {
         o.depth = depth;
         o.motion = export::Motion::Nvidia;
         let r = o
-            .command(&s, &exe, src, &out, &dir)
+            .command(&s, &exe, src, &out, &dir, s.generated_size())
             .unwrap()
             .output()
             .unwrap();

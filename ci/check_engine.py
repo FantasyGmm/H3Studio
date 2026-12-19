@@ -10,7 +10,9 @@ from pathlib import Path
 
 def verify(folder, mac):
     sha = (Path(__file__).with_name("engine.lock")).read_text().strip()
-    if (folder / "REVISION").read_text().strip() != sha:
+    patch = Path(__file__).with_name("engine-native.patch").read_bytes()
+    patch_id = hashlib.sha1(f"blob {len(patch)}\0".encode() + patch).hexdigest()
+    if (folder / "REVISION").read_text().splitlines() != [sha, f"native {patch_id}"]:
         raise ValueError("Engine revision does not match ci/engine.lock")
     binary = folder / "bin" / ("h3-ncnn-vulkan" if mac else "h3-ncnn-vulkan.exe")
     if not (folder / "share/doc/h3-ncnn-vulkan/LICENSE").is_file():
@@ -30,6 +32,8 @@ def verify(folder, mac):
         help_text = subprocess.check_output([binary, "-h"], stderr=subprocess.STDOUT, timeout=20)
         flags = set(help_text.decode().split())
         required = set("--serve --strict-vram --draft-scale --draft-steps --sparse-attn --md-window --md-overlap --md-blend --preview-dir --latent-upscaler --upscale-size --upscale-scale".split())
+        if b"max 345" not in help_text or b"--checkpoint-dir" in help_text:
+            raise ValueError("Unexpected frame limits or window extensions")
         if required - flags:
             raise ValueError(f"Missing engine features {required - flags}")
         response = subprocess.run([binary, "--serve"], input=b"RUN 1\n--invalid\nQUIT\n",

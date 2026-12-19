@@ -62,12 +62,12 @@ $('width').oninput=$('height').oninput=updateSize;
 click('flip',()=>setSize([num('height'),num('width')]));
 function duration(){
   const f=num('frames'), total=frameTotal({mode,assets:sources[mode],frames:f});
-  $('frames').style.setProperty('--val',(f-22)/323*100+'%');
+  $('frames').style.setProperty('--val',(f-22)/(Number($('frames').max)-22)*100+'%');
   $('durationLabel').textContent=f===total?'时长':'每段时长';
   $('frameCount').textContent=f+' 帧';
   $('seconds').textContent=(f/24).toFixed(2)+' 秒';
   if(!viewing){
-    $('dimensions').textContent=outputDimensions(tuning.current()).join(' × ');
+    $('dimensions').textContent=outputDimensions({...tuning.current(),...output.settings()}).join(' × ');
     $('time').textContent=(total/24).toFixed(2)+' s   /   '+output.fps(output.settings())+' FPS';
   }
 }
@@ -214,7 +214,7 @@ click('estimate',async()=>{
   catch(e){if(revision===estimateRevision)$('memory').textContent=String(e)}
   finally{delete $('estimate').dataset.busy;$('estimate').disabled=!tuning.supports('--estimate-memory')}
 });
-function edit(s){
+async function edit(s){
   $('prompt').value=s.prompt;count();
   loras=structuredClone(s.assets.filter(a=>a.kind==='lora'));
   sources[s.mode]=structuredClone(s.assets.filter(a=>a.kind!=='lora'));
@@ -273,12 +273,12 @@ function cards(){
   const done=state.jobs.filter(j=>j.status==='done');
   $('total').textContent=done.length;
   $('cards').innerHTML=done.filter(j=>j.spec.prompt.toLowerCase().includes(q)).map(j=>
-    '<article class="card" data-id="'+j.id+'">'+thumb(j)+'<span class="clip">'+esc(j.spec.prompt)+'</span><div class="exportMeta">'+esc(output.result(j))+'</div><div class="row"><small>'+outputDimensions(j.spec).join(' × ')+' · '+durationText(j.spec)+'</small>'+control('export','重新导出','export')+control('edit','复用参数','edit')+control('log','任务详情','details')+control('folder','打开目录','folder')+control('x','移除记录，保留视频','remove')+'</div></article>'
+    '<article class="card" data-id="'+j.id+'">'+thumb(j)+'<span class="clip">'+esc(j.spec.prompt)+'</span><div class="exportMeta">'+esc(output.result(j))+'</div><div class="row"><small>'+outputDimensions(j.spec,j.source_size).join(' × ')+' · '+durationText(j.spec)+'</small>'+control('export','重新导出','export')+control('edit','复用参数','edit')+control('log','任务详情','details')+control('folder','打开目录','folder')+control('x','移除记录，保留视频','remove')+'</div></article>'
   ).join('')||empty('gallery',q?'没有匹配的作品':'暂无作品');
   all('.card .thumb').forEach(el=>thumbs.observe(el))
 }
 $('search').oninput=cards;
-const hasSteps=p=>p.total&&['去噪','草稿','滑窗','滑窗平均','滑窗细化'].includes(p.stage);
+const hasSteps=p=>p.total&&['去噪','草稿','滑窗','滑窗平均','滑窗细化','音视频解码'].includes(p.stage);
 function stageLabel(j){
   const p=j.progress;
   if(j.status!=='running')return statusName[j.status];
@@ -287,8 +287,9 @@ function stageLabel(j){
 }
 function jobRow(j){
   const s=j.spec,done=j.status==='done';
+  const canRetry=s.frames<=Number($('frames').max)&&(!s.extensions?.window||supportedWindow(s.extensions.window));
   const controls=(active(j)?control('stop','取消任务','cancel'):control('edit','复用参数','edit'))+control('log','任务详情','details')+
-    (done?control('export','重新导出','export')+control('folder','打开目录','folder'):active(j)?'':(j.source||j.master?control('export','重新导出','export'):control('reset','重新排队','retry'))+control('x','移除记录','remove'));
+    (done?control('export','重新导出','export')+control('folder','打开目录','folder'):active(j)?'':(j.source||j.master?control('export','重新导出','export'):canRetry?control('reset','重新排队','retry'):'')+control('x','移除记录','remove'));
   return '<div class="job" data-id="'+j.id+'">'+thumb(j)+'<button class="copy" data-op="'+(done?'play':'details')+'"><span class="clip">'+esc(s.prompt)+'</span><small class="clip">'+(j.source?'导出':modes[s.mode])+'　'+esc(output.result(j))+'　'+durationText(s)+'</small></button><span class="status '+j.status+'">'+esc(stageLabel(j))+'</span><div class="row">'+controls+'</div></div>'
 }
 let jobKey='',galleryKey='',refreshVersion=0;
@@ -341,7 +342,7 @@ async function showStage(){
   if(live){
     const steps=hasSteps(p)&&job.encoded==null;
     const percent=job.encoded??(steps?p.step/p.total*100:null);
-    $('dimensions').textContent=outputDimensions(job.spec).join(' × ');
+    $('dimensions').textContent=outputDimensions(job.spec,job.source_size).join(' × ');
     const label=stageLabel(job);
     if($('progress').dataset.label!==label){
       $('progress').dataset.label=label;
@@ -359,7 +360,7 @@ async function showStage(){
     try{
       const url=await assetURL(job,!finished);if(viewKey!==key)return;
       if(finished){
-        $('dimensions').textContent=outputDimensions(job.spec).join(' × ');
+        $('dimensions').textContent=outputDimensions(job.spec,job.source_size).join(' × ');
         $('time').textContent=durationText(job.spec)+'   /   '+output.fps(job.spec)+' FPS';
         player.hidden=false;player.src=url;
       }
@@ -386,21 +387,21 @@ for(const node of [$('cards'),$('jobs')])node.onclick=async e=>{
   const j=jobFor(+b.closest('[data-id]').dataset.id);if(!j)return;
   const s=j.spec,id=j.id;
   switch(b.dataset.op){
-    case 'edit':edit(s);break;
+    case 'edit':await edit(s);break;
     case 'export':output.open(j);break;
     case 'follow':selected=0;await showStage();break;
     case 'play':
       selected=id;tab(false);await showStage();$('player').play().catch(()=>{});break;
     case 'folder':await reveal(id);break;
     case 'details':
-      $('detail').textContent=[s.prompt,modes[s.mode]+' · '+s.width+' × '+s.height+(s.extensions?.upscale?' → '+outputDimensions(s).join(' × '):'')+' · '+frameTotal(s)+' 帧 · '+(s.steps||'自动')+' 采样点 · 种子 '+s.seed,
+      $('detail').textContent=[s.prompt,modes[s.mode]+' · '+s.width+' × '+s.height+(s.extensions?.upscale||s.export?.resize||j.source_size?' → '+outputDimensions(s,j.source_size).join(' × '):'')+' · '+frameTotal(s)+' 帧 · '+(s.steps||'自动')+' 采样点 · 种子 '+s.seed,
         describeExtensions(s.extensions),
         new Date(id).toLocaleString()+' · '+stageLabel(j)+(j.started?' · '+elapsed((j.ended||Date.now())-j.started):''),
-        output.description(s),j.actual_export?'回退后使用 '+output.description({...s,export:j.actual_export}):'',
+        output.description(s),j.actual_export?'实际导出 '+output.description({...s,export:j.actual_export}):'',...(j.fallback_reasons||[]),
         j.progress.peak,j.error||j.output,j.master?'无损母片 · '+j.master:''].filter(Boolean).join('\n');
       const log=document.querySelector('#info pre');log.textContent=await invoke('log_text',{id});
       log.hidden=!log.textContent;$('info').showModal();log.scrollTop=log.scrollHeight;break;
-    case 'retry':await invoke('add',{spec:s});selected=0;await refresh();break;
+    case 'retry':await invoke('retry',{id});selected=0;await refresh();break;
     case 'remove':if(id===selected)selected=0;await action('remove',id);break;
     case 'cancel':await action('cancel',id);break;
   }
@@ -413,12 +414,16 @@ function engineChoice(){
   b.textContent=bundled&&prefs.engine===bundled?'已用内置':'使用内置';
   b.title=bundled||'当前安装包未附带引擎';
 }
-click('settings',()=>{
+click('settings',async()=>{
+  const mcp=await invoke('mcp_settings');
   prefs={...state.paths};
   hardware.prepare();
   $('paths').innerHTML=Object.entries({engine:'生成引擎',model:'模型目录',output:'输出目录'}).map(([k,label])=>
     '<label>'+label+'</label><div class="row"><input readonly id="path-'+k+'" value="'+esc(prefs[k])+'">'+(k==='engine'?'<button class="small" id="useBundled"></button>':'')+btn('folder','选择'+label,'data-path="'+k+'"')+'</div>'
-  ).join('');engineChoice();$('prefs').showModal();health()
+  ).join('')+'<div class="row" id="mcpRow"><label for="mcpOn">允许 MCP 控制</label><button class="small" id="copyMcp">复制配置</button><input type="checkbox" id="mcpOn"></div>';
+  $('mcpOn').checked=mcp.enabled;
+  $('copyMcp').onclick=async()=>{await navigator.clipboard.writeText(JSON.stringify(mcp.config,null,2));$('copyMcp').textContent='已复制'};
+  engineChoice();$('prefs').showModal();health()
 });
 $('paths').onclick=async e=>{
   if(e.target.id==='useBundled'&&bundled){
@@ -431,10 +436,30 @@ $('paths').onclick=async e=>{
 };
 click('save',async()=>{
   if(Object.keys(prefs).some(k=>prefs[k]!==state.paths[k]))await invoke('configure',{paths:prefs});
+  await invoke('set_mcp',{enabled:$('mcpOn').checked});
   hardware.save();$('prefs').close();await Promise.all([refresh(),tuning.detect()])
 });
 all('[data-close]').forEach(el=>el.onclick=()=>el.closest('dialog').close());
-click('min',()=>win.minimize());click('max',()=>win.toggleMaximize());
+click('min',()=>win.minimize());
+const maxButton=$('max'),maxIcon=maxButton.querySelector('i');
+let maxTimer;
+async function syncMaxButton(){
+  const maximized=await win.isMaximized();
+  const glyph=maximized?'restore':'square';
+  if(maxIcon.dataset.i===glyph)return;
+  maxIcon.dataset.i=glyph;
+  maxIcon.innerHTML=icon(glyph);
+  maxButton.title=maximized?'还原':'最大化';
+  maxButton.setAttribute('aria-label',maxButton.title);
+}
+// Native title-bar double clicks and system shortcuts can also change the state.
+function scheduleMaxSync(){
+  clearTimeout(maxTimer);
+  maxTimer=setTimeout(syncMaxButton,60);
+}
+win.onResized(scheduleMaxSync);
+syncMaxButton();
+click('max',async()=>{await win.toggleMaximize();scheduleMaxSync()});
 let quitting=false;
 click('close',()=>win.close());
 click('quit',()=>{quitting=true;win.close()});

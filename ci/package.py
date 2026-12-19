@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import zipfile
 from check_engine import verify
+from media import FILES as WINDOWS_MEDIA
 
 ROOT = Path(__file__).resolve().parents[1]
 STUDIO = ROOT / "studio"
@@ -42,6 +43,21 @@ def windows_package(binary, arch, machine, install=None):
         for path in (install / "share").rglob("*"):
             if path.is_file():
                 extras["runtime/h3/" + path.relative_to(install).as_posix()] = path.read_bytes()
+        media = install / "media"
+        if media.is_dir() or os.environ.get("GITHUB_ACTIONS") == "true":
+            # Never glob tools/ or ship an SDK, a driver, or a locally installed wheel.
+            for name in WINDOWS_MEDIA:
+                data = (media / name).read_bytes()
+                if not data:
+                    raise ValueError(f"Empty video component: {name}")
+                if name.endswith((".exe", ".dll")):
+                    offset = struct.unpack_from("<I", data, 0x3c)[0]
+                    if data[:2] != b"MZ" or data[offset:offset+6] != b"PE\0\0\x64\x86":
+                        raise ValueError(f"Expected Windows x64 media component: {name}")
+                extras["tools/media/" + name] = data
+            extras["ci/setup_vfx.py"] = (ROOT / "ci/setup_vfx.py").read_bytes()
+            extras["docs/VIDEO.md"] = (ROOT / "docs/VIDEO.md").read_bytes()
+            extras["docs/images/enhancement.png"] = (ROOT / "docs/images/enhancement.png").read_bytes()
     package = DIST / f"H3Studio-{VERSION}-windows-{arch}.zip"
     with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as z:
         z.write(binary, f"{NAME}.exe")
