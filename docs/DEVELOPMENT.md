@@ -42,13 +42,14 @@ CMake 将 `h3_core` 编为静态库。隔离的 C++ 进程通过函数 `h3::gene
 
 Windows 打包位置为 `runtime/h3/`，原有 `engine/` 目录保留。Mac 使用应用包内的 `Contents/Helpers/h3-ncnn-vulkan`，许可证和提交号位于 `Contents/Resources/h3/`。启动时优先保留已选择的路径。功能探测只读取帮助文本，实际模型、设备与显存限制仍由推理时的检查决定。
 
-手动构建 Windows 引擎时，在安装了 GCC、CMake、Ninja、NASM、make、Perl 和 diffutils 的 MSYS2 UCRT64 终端从 Studio 根目录运行以下命令。输出位于 `engine-install`，不会替换工作区正在使用的引擎。
+手动构建 Windows 引擎时，在安装了 GCC、静态 OpenMP 库（`mingw-w64-ucrt-x86_64-libgomp`）、CMake、Ninja、NASM、make、Perl 和 diffutils 的 MSYS2 UCRT64 终端从 Studio 根目录运行以下命令。输出位于 `engine-install`，不会替换工作区正在使用的引擎。
 
 ```bash
 git -c core.autocrlf=false clone --no-checkout https://github.com/FantasyGmm/h3-ncnn-vulkan.git engine-checkout
 git -C engine-checkout -c core.autocrlf=false checkout --detach "$(cat ci/engine.lock)"
 git -C engine-checkout -c core.autocrlf=false submodule update --init --recursive
 RUNNER_OS=Windows bash ci/engine.sh
+cp -r /ucrt64/share/licenses/libgomp engine-install/share/licenses/
 python ci/check_engine.py engine-install
 python ci/package.py x86_64-pc-windows-msvc --bin-dir build/release --engine-install engine-install
 ```

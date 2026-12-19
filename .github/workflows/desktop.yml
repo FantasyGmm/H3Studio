@@ -31,6 +31,7 @@ jobs:
         include:
           - platform: windows-x64
             runner: windows-2025
+            toolchain: '-ucrt64-openmp'
           - platform: macos-arm64
             runner: ${{ inputs.native_mac && 'macos-26' || 'macos-26-intel' }}
     defaults:
@@ -46,12 +47,12 @@ jobs:
           sha=$(tr -d '[:space:]' <ci/engine.lock)
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
-          echo "Engine [`$sha`](https://github.com/FantasyGmm/h3-ncnn-vulkan/commit/$sha)" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Engine [`%s`](https://github.com/FantasyGmm/h3-ncnn-vulkan/commit/%s)\n' "$sha" "$sha" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         id: cached
         with:
           path: engine-install
-          key: engine-${{ matrix.platform }}-${{ steps.lock.outputs.sha }}-${{ hashFiles('ci/engine.sh', 'ci/check_engine.py') }}
+          key: engine-${{ matrix.platform }}${{ matrix.toolchain }}-${{ steps.lock.outputs.sha }}-${{ hashFiles('ci/engine.sh', 'ci/check_engine.py') }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         if: steps.cached.outputs.cache-hit != 'true'
         env:
@@ -81,11 +82,21 @@ jobs:
           update: true
           install: >-
             make diffutils perl mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake
-            mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-nasm
+            mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-libgomp
       - name: Build Windows worker
         if: runner.os == 'Windows' && steps.cached.outputs.cache-hit != 'true'
         shell: msys2 {0}
-        run: bash ci/engine.sh
+        run: |
+          set -euo pipefail
+          test -f "$(gcc -print-file-name=libgomp.a)"
+          bash ci/engine.sh
+          grep -E '^OpenMP_CXX_FLAGS:STRING=.*fopenmp' engine-build/CMakeCache.txt
+          objdump -p engine-install/bin/h3-ncnn-vulkan.exe > engine-imports.txt
+          if grep -Ei 'DLL Name:.*(libgomp|libwinpthread|libgcc|libstdc\+\+)' engine-imports.txt; then
+            echo "::error::Unexpected dynamic dependency in the static worker"
+            exit 1
+          fi
+          cp -r /ucrt64/share/licenses/libgomp engine-install/share/licenses/
       - name: Build Apple Silicon worker
         if: runner.os == 'macOS' && steps.cached.outputs.cache-hit != 'true'
         run: |
