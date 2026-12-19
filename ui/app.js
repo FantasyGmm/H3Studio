@@ -20,6 +20,7 @@ const modes={t2va:'文生视频',fl2va:'关键帧',ref2va:'参考素材'};
 const labels={image:'图片',last:'尾帧',audio:'音频',video:'视频',lora:'LoRA'};
 const defaults={width:832,height:480,frames:124,steps:50,seed:'',rough:0,kv:6144,ram:'',vram:'',gpu:'',image_edge:2048,video_edge:768};
 const output=createExports();
+const tuning=createExtensions();
 const hardware=createMonitor();
 let mode='t2va',sources={t2va:[],fl2va:[],ref2va:[]},loras=[];
 let state={jobs:[],paths:{},paused:false},selected=0,viewing=0,viewKey='',warned='',library=false;
@@ -66,7 +67,7 @@ function duration(){
   $('frameCount').textContent=f+' 帧';
   $('seconds').textContent=(f/24).toFixed(2)+' 秒';
   if(!viewing){
-    $('dimensions').textContent=num('width')+' × '+num('height');
+    $('dimensions').textContent=outputDimensions(tuning.current()).join(' × ');
     $('time').textContent=(total/24).toFixed(2)+' s   /   '+output.fps(output.settings())+' FPS';
   }
 }
@@ -79,22 +80,25 @@ click('random',()=>$('seed').value=randomSeed());
 function loadParams(s){
   output.load(s.format?s:output.initial);
   for(const k in defaults)$(k).value=((k==='gpu'&&s[k]===-1)||(['steps','ram','vram'].includes(k)&&s[k]===0))?'':s[k];
+  tuning.load(s.extensions);
   $('live').checked=s.live??true; $('memory').textContent=''; updateAdvanced();updateSize();
 }
 const advancedKeys=['gpu','rough','ram','vram','kv','image_edge','video_edge'];
 let previousAdvanced=null,estimateRevision=0;
 function updateAdvanced(){
   const gpu=$('gpu').value||'自动',rough=$('rough').selectedOptions[0].textContent.split(' · ')[1];
-  const text='GPU '+gpu+' · '+(loras.length?loras.length+' LoRA':rough);
+  const ext=tuning.read(), features=describeExtensions(ext);
+  const text='GPU '+gpu+' · '+(features?(ext.upscale?'3D 超分':'增强'):(loras.length?loras.length+' LoRA':rough));
   $('advancedText').textContent=text;
-  $('advancedButton').title=text;
+  $('advancedButton').title=features||text;
 }
 function clearEstimate(){
   estimateRevision++;
   $('memory').textContent='';
 }
 click('advancedButton',()=>{
-  previousAdvanced={fields:advancedKeys.map(k=>$(k).value),live:$('live').checked,loras:structuredClone(loras)};
+  previousAdvanced={fields:advancedKeys.map(k=>$(k).value),live:$('live').checked,loras:structuredClone(loras),extensions:tuning.read()};
+  tuning.open();
   clearEstimate();
   $('advanced').showModal();
 });
@@ -103,18 +107,19 @@ $('advanced').onclose=()=>{
   if($('advanced').open||!previousAdvanced)return;
   advancedKeys.forEach((k,i)=>$(k).value=previousAdvanced.fields[i]);
   $('live').checked=previousAdvanced.live;
+  tuning.load(previousAdvanced.extensions);
   loras=previousAdvanced.loras;
   previousAdvanced=null;
   clearEstimate(); renderAssets();
 };
 click('applyAdvanced',()=>{
-  for(const el of all('#advanced input'))if(el.offsetWidth&&!el.reportValidity())return;
+  if(!tuning.validate())return;
   previousAdvanced=null;
-  updateAdvanced();$('advanced').close();
+  updateAdvanced();duration();$('advanced').close();
 });
 click('reset',()=>loadParams(defaults));
 function spec(){
-  const obj={...output.settings(),mode,prompt:$('prompt').value.trim(),assets:[...sources[mode],...loras],live:$('live').checked};
+  const obj={...output.settings(),mode,prompt:$('prompt').value.trim(),assets:[...sources[mode],...loras],live:$('live').checked,extensions:tuning.read()};
   for(const key in defaults){
     let el=$(key);
     if(!el.checkValidity()||(!el.value&&['width','height','kv','video_edge','image_edge'].includes(key))){
@@ -199,6 +204,7 @@ for(const id of ['assets','loras'])$(id).onclick=e=>{
 };
 $('loras').oninput=e=>{if(e.target.dataset.scale!==undefined)loras[Number(e.target.dataset.scale)].scale=Number(e.target.value)};
 click('estimate',async()=>{
+  if(!tuning.validate())return;
   const revision=++estimateRevision;
   const s=spec();$('estimate').disabled=true;$('memory').textContent='正在估算…';
   try{const p=await invoke('estimate',{spec:s});if(revision===estimateRevision)$('memory').textContent=p.peak.replace('VRAM','显存').replace('RAM','内存')}
@@ -264,16 +270,17 @@ function cards(){
   const done=state.jobs.filter(j=>j.status==='done');
   $('total').textContent=done.length;
   $('cards').innerHTML=done.filter(j=>j.spec.prompt.toLowerCase().includes(q)).map(j=>
-    '<article class="card" data-id="'+j.id+'">'+thumb(j)+'<span class="clip">'+esc(j.spec.prompt)+'</span><div class="exportMeta">'+esc(output.result(j))+'</div><div class="row"><small>'+j.spec.width+' × '+j.spec.height+' · '+durationText(j.spec)+'</small>'+control('export','重新导出','export')+control('edit','复用参数','edit')+control('log','任务详情','details')+control('folder','打开目录','folder')+control('x','移除记录，保留视频','remove')+'</div></article>'
+    '<article class="card" data-id="'+j.id+'">'+thumb(j)+'<span class="clip">'+esc(j.spec.prompt)+'</span><div class="exportMeta">'+esc(output.result(j))+'</div><div class="row"><small>'+outputDimensions(j.spec).join(' × ')+' · '+durationText(j.spec)+'</small>'+control('export','重新导出','export')+control('edit','复用参数','edit')+control('log','任务详情','details')+control('folder','打开目录','folder')+control('x','移除记录，保留视频','remove')+'</div></article>'
   ).join('')||empty('gallery',q?'没有匹配的作品':'暂无作品');
   all('.card .thumb').forEach(el=>thumbs.observe(el))
 }
 $('search').oninput=cards;
+const hasSteps=p=>p.total&&['去噪','草稿','滑窗','滑窗平均','滑窗细化'].includes(p.stage);
 function stageLabel(j){
   const p=j.progress;
   if(j.status!=='running')return statusName[j.status];
   if(j.encoded!=null)return p.stage+' '+j.encoded+'%';
-  return (p.segment?'第 '+p.segment+' 段 · ':'')+p.stage+(p.stage==='去噪'&&p.total?' '+p.step+'/'+p.total:'')
+  return (p.segment?'第 '+p.segment+' 段 · ':'')+p.stage+(hasSteps(p)?' '+p.step+'/'+p.total:'')
 }
 function jobRow(j){
   const s=j.spec,done=j.status==='done';
@@ -329,15 +336,15 @@ async function showStage(){
   $('wave').dataset.busy=live?'yes':'no';
   $('viewTitle').textContent=live?'生成预览':'预览';
   if(live){
-    const steps=p.total&&p.stage==='去噪'&&job.encoded==null;
+    const steps=hasSteps(p)&&job.encoded==null;
     const percent=job.encoded??(steps?p.step/p.total*100:null);
-    $('dimensions').textContent=job.spec.width+' × '+job.spec.height;
+    $('dimensions').textContent=outputDimensions(job.spec).join(' × ');
     const label=stageLabel(job);
     if($('progress').dataset.label!==label){
       $('progress').dataset.label=label;
       $('progress').innerHTML='<div class="row"><span>'+esc(label)+'</span><span></span></div><div class="bar">'+(percent!==null?'<i style="width:'+percent+'%"></i>':'<i class="busy"></i>')+'</div>'
     }
-    $('progress').querySelector('span:last-child').textContent=(steps&&p.seconds?p.seconds.toFixed(1)+' s / 步　':'')+elapsed(Date.now()-job.started);
+    $('progress').querySelector('span:last-child').textContent=(steps&&p.seconds?p.seconds.toFixed(1)+' s / '+(p.stage==='滑窗'?'窗':'步')+'　':'')+elapsed(Date.now()-job.started);
   }
   if(!job)duration();
   if(key===viewKey)return;
@@ -348,7 +355,11 @@ async function showStage(){
   if(finished||job?.preview){
     try{
       const url=await assetURL(job,!finished);if(viewKey!==key)return;
-      if(finished){player.hidden=false;player.src=url}
+      if(finished){
+        $('dimensions').textContent=outputDimensions(job.spec).join(' × ');
+        $('time').textContent=durationText(job.spec)+'   /   '+output.fps(job.spec)+' FPS';
+        player.hidden=false;player.src=url;
+      }
       else{draft.src=url+'?step='+p.step;draft.hidden=false}
     }catch(e){
       if(viewKey!==key)return;
@@ -356,6 +367,9 @@ async function showStage(){
     }
   }
 }
+$('player').onloadedmetadata=({target:v})=>{
+  if(!v.hidden&&v.videoWidth)$('dimensions').textContent=v.videoWidth+' × '+v.videoHeight;
+};
 $('player').onerror=()=>{if(!$('player').hidden&&$('player').hasAttribute('src'))$('fallback').hidden=false};
 $('draft').onerror=()=>{viewKey=''};
 const reveal=(id=0,play=false)=>invoke('reveal',{id,play});
@@ -376,7 +390,8 @@ for(const node of [$('cards'),$('jobs')])node.onclick=async e=>{
       selected=id;tab(false);await showStage();$('player').play().catch(()=>{});break;
     case 'folder':await reveal(id);break;
     case 'details':
-      $('detail').textContent=[s.prompt,modes[s.mode]+' · '+s.width+' × '+s.height+' · '+frameTotal(s)+' 帧 · '+(s.steps||'自动')+' 采样点 · 种子 '+s.seed,
+      $('detail').textContent=[s.prompt,modes[s.mode]+' · '+s.width+' × '+s.height+(s.extensions?.upscale?' → '+outputDimensions(s).join(' × '):'')+' · '+frameTotal(s)+' 帧 · '+(s.steps||'自动')+' 采样点 · 种子 '+s.seed,
+        describeExtensions(s.extensions),
         new Date(id).toLocaleString()+' · '+stageLabel(j)+(j.started?' · '+elapsed((j.ended||Date.now())-j.started):''),
         output.description(s),j.actual_export?'回退后使用 '+output.description({...s,export:j.actual_export}):'',
         j.progress.peak,j.error||j.output,j.master?'无损母片 · '+j.master:''].filter(Boolean).join('\n');
@@ -403,7 +418,7 @@ $('paths').onclick=async e=>{
 };
 click('save',async()=>{
   if(Object.keys(prefs).some(k=>prefs[k]!==state.paths[k]))await invoke('configure',{paths:prefs});
-  hardware.save();$('prefs').close();await refresh()
+  hardware.save();$('prefs').close();await Promise.all([refresh(),tuning.detect()])
 });
 all('[data-close]').forEach(el=>el.onclick=()=>el.closest('dialog').close());
 click('min',()=>win.minimize());click('max',()=>win.toggleMaximize());
@@ -431,4 +446,4 @@ async function loop(){
   try{await refresh()}catch(e){console.error(e)}
   setTimeout(loop,state.jobs.some(active)?700:3000)
 }
-setMode('t2va');loadParams(defaults);loop();
+setMode('t2va');loadParams(defaults);loop();tuning.detect();

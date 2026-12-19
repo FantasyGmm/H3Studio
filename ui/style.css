@@ -233,6 +233,31 @@ pre{font-size:12px;background:var(--log);color:#e5e8ec;max-height:38vh;overflow:
 #advanced,#exportDialog{width:min(536px,90vw);max-height:94vh}
 #advanced .cols{gap:17px 18px;margin:21px 0}
 #advanced .live{align-self:end;margin:0;height:38px;padding:0 6px}
+#advancedTabs{grid-template-columns:repeat(auto-fit,minmax(116px,1fr));margin:15px 0 5px}
+#advanced #processOptions{border-top:1px solid var(--line);padding-top:8px;margin:0 0 8px}
+#advanced .optionBlock{padding:9px 0}
+.optionBlock+.optionBlock{border-top:1px solid var(--line)}
+#advanced .optionBlock .live{padding:0}
+.optionBlock .live label{font-size:14px;font-weight:650;color:var(--ink)}
+#advanced .optionBlock .cols{margin:6px 0 4px;gap:12px;transition:opacity .2s}
+#advanced [data-feature="window"] .cols{grid-template-columns:1fr 1fr 1.3fr}
+.optionBlock:has(input[type=checkbox]:not(:checked))>:not(.live){opacity:.54}
+#advanced .sparseField{justify-content:space-between;gap:12px;margin:5px 0}
+#advanced .sparseField input{width:calc(50% - 6px)}
+#advanced :disabled{cursor:default}
+#upPath,#sizeFields{gap:8px}
+#upPath{margin:9px 0 17px}
+#upPath button{flex-shrink:0}
+#upResult{margin-top:22px;justify-content:space-between;color:var(--secondary);font-size:13px}
+#upResult strong{color:var(--ink);font:600 14px Consolas,monospace}
+#advanced #memory{overflow-wrap:anywhere}
+@media(max-height:735px){
+  #advancedTabs{margin-top:9px}
+  #advancedTabs button{height:32px}
+  #advanced .optionBlock{padding:4px 0}
+  #advanced .optionBlock .cols{margin-top:1px}
+  #advanced .cols label>input,#advanced .cols select{margin-top:5px;height:34px}
+}
 .loraHeading{border-top:1px solid var(--line);padding-top:16px}
 .loraHeading h2{font-size:14px}
 #estimate{margin-right:auto}

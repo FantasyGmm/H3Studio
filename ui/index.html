@@ -11,6 +11,7 @@
 <script defer src="wave.js"></script>
 <script defer src="export.js"></script>
 <script defer src="monitor.js"></script>
+<script defer src="extensions.js"></script>
 <script defer src="app.js"></script>
 </head>
 <body>
@@ -82,18 +83,63 @@
 <section id="library" hidden><div class="heading"><h1>作品库 <span id="total"></span></h1><div class="row"><input type="search" id="search" placeholder="搜索提示词"><button class="soft" id="libraryOpen"><i data-i="folder"></i>输出目录</button></div></div><div id="cards"></div></section>
 <dialog id="advanced" aria-labelledby="advancedTitle">
   <div class="heading"><h2 id="advancedTitle">高级设置</h2><button class="icon" aria-label="关闭" data-close><i data-i="x"></i></button></div>
+  <div id="advancedTabs" class="tabs" role="group" aria-label="高级设置分类" hidden>
+    <button data-panel="compute" class="selected">计算与 LoRA</button>
+    <button data-panel="sampling">采样增强</button>
+    <button data-panel="upscale">潜空间超分</button>
+  </div>
+  <section id="compute">
   <div class="cols">
     <label>GPU 编号<input type="number" id="gpu" placeholder="自动" min="0" max="2147483647"></label>
     <label>粗略模式<select id="rough"><option value="0">0 · 精确</option><option value="1">1 · 复用文本</option><option value="2">2 · 交替复用</option><option value="3">3 · 固定复用</option></select></label>
     <label>内存上限 · MiB<input type="number" id="ram" min="0" max="4294967295" placeholder="自动"></label>
     <label>显存上限 · MiB<input type="number" id="vram" min="0" max="4294967295" placeholder="自动"></label>
     <label>K/V 缓存 · MiB<input id="kv" type="number" min="1" max="4294967295" required></label>
-    <div class="row live"><label for="live">逐步预览</label><input id="live" type="checkbox"></div>
+    <div class="row live" id="previewOption"><label for="live">逐步预览</label><input id="live" type="checkbox"></div>
     <label class="refOnly">图片短边 · px<input id="image_edge" type="number" min="32" max="4096" required></label>
     <label class="refOnly">视频短边 · px<input id="video_edge" type="number" min="32" max="768" required></label>
   </div>
+  <div class="cols" id="processOptions">
+    <div class="row live" data-feature="strict" title="需要通过 PCIe 分页时拒绝生成"><label for="strict">严格显存 · 禁止分页</label><input id="strict" type="checkbox"></div>
+    <div class="row live" data-feature="serve" title="连续任务复用进程，队列空闲时退出"><label for="serve">常驻引擎</label><input id="serve" type="checkbox"></div>
+  </div>
   <div class="heading loraHeading"><h2>LoRA</h2><button class="sub" id="lora"><i data-i="plus"></i>添加</button></div>
   <div id="loras"></div>
+  </section>
+  <section id="sampling" hidden>
+    <div class="optionBlock" data-feature="draft">
+      <div class="row live"><label for="draftOn">草稿与细化</label><input id="draftOn" type="checkbox"></div>
+      <div class="cols">
+        <label>草稿比例<input id="draftScale" type="number" min="0.01" max="0.99" step="0.01" required></label>
+        <label>草稿步数<input id="draftSteps" type="number" min="0" max="998" placeholder="自动"></label>
+      </div>
+    </div>
+    <div class="optionBlock" data-feature="sparse">
+      <div class="row live"><label for="sparseOn">稀疏注意力</label><input id="sparseOn" type="checkbox"></div>
+      <div class="row sparseField"><label for="sparse">时间窗口 · 潜帧</label><input id="sparse" type="number" min="1" max="345" required></div>
+    </div>
+    <div class="optionBlock" data-feature="window">
+      <div class="row live"><label for="windowOn">滑动窗口</label><input id="windowOn" type="checkbox"></div>
+      <div class="cols">
+        <label>窗口 · 帧<input id="windowFrames" type="number" min="22" max="328" step="17" required></label>
+        <label>重叠 · 帧<input id="overlap" type="number" min="1" max="327" required></label>
+        <label>融合方式<select id="blend"><option value="pin">锁定 · Pin</option><option value="warmup">预热 · Warmup</option><option value="average">平均 · Average</option></select></label>
+      </div>
+    </div>
+  </section>
+  <section id="upscale" hidden>
+    <div class="optionBlock" data-feature="upscale">
+      <div class="row live"><label for="upscaleOn">3D 潜空间超分</label><input id="upscaleOn" type="checkbox"></div>
+      <label for="upDir">模型目录</label>
+      <div class="row" id="upPath"><input id="upDir" placeholder="upscaler_in / upscaler_out" required><button class="icon" id="pickUp" title="选择超分目录" aria-label="选择超分目录"><i data-i="folder"></i></button></div>
+      <div class="cols">
+        <label>输出方式<select id="upMode"><option value="scale">按倍率</option><option value="size">指定尺寸</option></select></label>
+        <label id="scaleField">倍率<input id="upScale" type="number" min="1.01" max="4" step="0.01" required></label>
+        <div id="sizeFields" class="row"><label>宽<input type="number" id="upWidth" min="32" max="4096" step="32" required></label><label>高<input type="number" id="upHeight" min="32" max="4096" step="32" required></label></div>
+      </div>
+      <div class="row" id="upResult"><span>输出尺寸</span><strong id="upDimensions"></strong></div>
+    </div>
+  </section>
   <output id="memory"></output>
   <div class="exportBottom"><button class="soft" id="estimate"><i data-i="chip"></i>估算内存</button><button class="soft" data-close>取消</button><button class="primary" id="applyAdvanced">应用</button></div>
 </dialog>

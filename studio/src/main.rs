@@ -1,10 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod engine;
 mod export;
+mod extensions;
 mod monitor;
 mod queue;
 #[cfg(test)]
 mod tests;
+mod worker;
 use engine::*;
 use queue::Studio;
 use std::{
@@ -49,8 +51,19 @@ fn configure(studio: Shared<'_>, paths: Paths) -> Res<()> {
     studio.set_paths(paths)
 }
 #[tauri::command]
-fn add(studio: Shared<'_>, spec: Spec) -> Res<u64> {
-    studio.enqueue(spec)
+async fn engine_features(studio: Shared<'_>) -> Res<extensions::Capabilities> {
+    let paths = studio.lock().paths.clone();
+    let cache = studio.data.join("cache");
+    tauri::async_runtime::spawn_blocking(move || paths.capabilities(&cache))
+        .await
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn add(studio: Shared<'_>, spec: Spec) -> Res<u64> {
+    let studio = studio.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || studio.enqueue(spec))
+        .await
+        .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 fn reexport(studio: Shared<'_>, id: u64, format: String, options: export::Export) -> Res<u64> {
@@ -70,7 +83,7 @@ fn log_text(studio: Shared<'_>, id: u64) -> String {
 async fn pick(app: AppHandle, kind: String, multiple: bool) -> Res<Vec<(PathBuf, bool)>> {
     let picker = rfd::AsyncFileDialog::new();
     let picked = match kind.as_str() {
-        "model" | "output" => picker.pick_folder().await.into_iter().collect(),
+        "model" | "output" | "upscaler" => picker.pick_folder().await.into_iter().collect(),
         "engine" => picker.pick_file().await.into_iter().collect(),
         _ => {
             let ext = filters(&kind);
@@ -172,6 +185,9 @@ async fn estimate(studio: Shared<'_>, spec: Spec) -> Res<Progress> {
     let cache = studio.data.join("cache");
     tauri::async_runtime::spawn_blocking(move || {
         let output = cache.join(format!("estimate.{}", spec.engine_format()));
+        if spec.extensions.requires_flags() {
+            paths.capabilities(&cache).check(&spec.extensions)?;
+        }
         let result = spec
             .command(&paths, &output, &cache, None)
             .arg("--estimate-memory")
@@ -322,13 +338,13 @@ fn main() {
                 });
             }
             let _ = window;
-            thread::spawn(move || worker.run());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             snapshot,
             monitor::set_monitor,
             ready,
+            engine_features,
             accelerators,
             configure,
             add,
@@ -342,9 +358,15 @@ fn main() {
         ])
         .build(tauri::generate_context!())
         .expect("H3 Studio 无法初始化");
+    let runner = studio.clone();
+    let mut queue_thread = Some(thread::spawn(move || runner.run()));
     app.run(move |_, event| {
         if let tauri::RunEvent::Exit = event {
             studio.close();
+            // Let the queue reap the resident process and remove its private cache.
+            if let Some(handle) = queue_thread.take() {
+                let _ = handle.join();
+            }
         }
     });
 }

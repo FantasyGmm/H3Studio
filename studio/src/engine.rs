@@ -14,19 +14,18 @@ pub struct Paths {
     pub output: PathBuf,
 }
 impl Paths {
-    // Stock releases do not all include the optional live PNG writer.
-    pub fn supports_preview(&self, cache: &Path) -> bool {
-        let mut cmd = Command::new(&self.engine);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000);
+    pub fn bundled_engine(root: &Path) -> Option<PathBuf> {
+        #[cfg(target_os = "macos")]
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent().filter(|p| p.ends_with("Contents/MacOS")) {
+                let worker = dir.parent()?.join("Helpers").join(binary());
+                if worker.is_file() {
+                    return Some(worker);
+                }
+            }
         }
-        cmd.arg("-h").current_dir(cache).output().is_ok_and(|o| {
-            [&o.stdout, &o.stderr]
-                .iter()
-                .any(|b| String::from_utf8_lossy(b).contains("--preview-dir"))
-        })
+        let worker = root.join("runtime/h3").join(binary());
+        worker.is_file().then_some(worker)
     }
     pub fn defaults(root: &Path) -> Self {
         let local = root.join("models/h3");
@@ -39,7 +38,8 @@ impl Paths {
                 .unwrap_or(local)
         };
         Self {
-            engine: root.join("engine").join(binary()),
+            engine: Self::bundled_engine(root)
+                .unwrap_or_else(|| root.join("engine").join(binary())),
             model,
             output: root.join("data").join("output"),
         }
@@ -120,6 +120,8 @@ pub struct Spec {
     pub video_edge: u32,
     pub assets: Vec<Asset>,
     pub live: bool,
+    #[serde(default)]
+    pub extensions: crate::extensions::Extensions,
 }
 
 pub fn extension(path: &Path) -> String {
@@ -203,7 +205,7 @@ impl Spec {
                 return Err(format!("素材不存在或格式不支持 · {}", a.path.display()));
             }
         }
-        Ok(())
+        s.extensions.validate(s)
     }
     pub fn command(
         &self,
@@ -212,18 +214,8 @@ impl Spec {
         cache: &Path,
         preview: Option<&Path>,
     ) -> Command {
-        let mut cmd = Command::new(&paths.engine);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x08000000);
-        }
-        cmd.current_dir(cache)
-            .env("H3_WEIGHT_TMPDIR", cache)
-            .env("TEMP", cache)
-            .env("TMP", cache)
-            .env("TMPDIR", cache)
-            .arg("-m")
+        let mut cmd = paths.engine_command(cache);
+        cmd.arg("-m")
             .arg(&paths.model)
             .args(["-t", &self.mode, "-p", self.prompt.trim()])
             .arg("-s")
@@ -269,6 +261,7 @@ impl Spec {
                 cmd.arg("--lora-scale").arg(a.scale.to_string());
             }
         }
+        self.extensions.append(&mut cmd);
         if let Some(dir) = preview {
             cmd.arg("--preview-dir").arg(dir);
         }
@@ -289,7 +282,7 @@ pub struct Progress {
 fn fraction(s: &str) -> Option<(u32, u32)> {
     let (a, b) = s.split_whitespace().next()?.split_once('/')?;
     let n = a.parse().ok()?;
-    let m = b.parse().ok()?;
+    let m = b.trim_end_matches([',', ']']).parse().ok()?;
     (n <= m && m > 0).then_some((n, m))
 }
 impl Progress {
@@ -301,13 +294,33 @@ impl Progress {
         if let Some(s) = l.strip_prefix("Estimated selected peak ") {
             self.peak = s.to_owned()
         }
-        if let Some((n, m)) = l.strip_prefix("DiT ").and_then(fraction) {
-            self.stage = "去噪".into();
+        let sample = if let Some(s) = l.strip_prefix("[PREVIEW] step=") {
+            Some(("去噪", s))
+        } else if let Some((label, rest)) = l.strip_prefix("DiT[").and_then(|s| s.split_once("] "))
+        {
+            if label.starts_with("draft ") {
+                Some(("草稿", rest))
+            } else if label.starts_with("MD average ") {
+                Some(("滑窗平均", rest))
+            } else if let Some(s) = label.strip_prefix("MD warmup polish ") {
+                Some(("滑窗细化", s))
+            } else if label.starts_with("MD ") {
+                label.split_once(" win ").map(|(_, s)| ("滑窗", s))
+            } else {
+                None
+            }
+        } else {
+            l.strip_prefix("DiT ").map(|s| ("去噪", s))
+        };
+        if let Some((stage, (n, m))) = sample.and_then(|(stage, s)| fraction(s).map(|v| (stage, v)))
+        {
+            self.stage = stage.into();
             self.step = n;
             self.total = m;
             self.seconds = l
                 .split_whitespace()
-                .nth(2)
+                .rev()
+                .nth(1)
                 .and_then(|x| x.parse().ok())
                 .unwrap_or(0.);
             return;
@@ -317,7 +330,13 @@ impl Progress {
             self.step = 0;
             self.stage = "去噪".into();
         }
-        let stage = if l.starts_with("loading text_encoder") {
+        let stage = if l.starts_with("latent upscaler 3D") {
+            "潜空间超分"
+        } else if l.starts_with("Flat-VRAM MultiDiffusion") {
+            self.step = 0;
+            self.total = 0;
+            "滑窗"
+        } else if l.starts_with("loading text_encoder") {
             "文本编码"
         } else if l.starts_with("loading vision")
             || l.starts_with("loading vae/encoder")

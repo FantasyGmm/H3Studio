@@ -2,7 +2,7 @@ name: Desktop packages
 
 on:
   push:
-    branches: [main, 'ci/**']
+    branches: [main, 'ci/**', 'codex/bundled-engine']
     tags: ['v*']
   pull_request:
     branches: [main]
@@ -21,7 +21,78 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  engine:
+    name: Engine ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            runner: windows-2025
+          - platform: macos-arm64
+            runner: ${{ inputs.native_mac && 'macos-26' || 'macos-26-intel' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Read locked commit from codex/studio-bf16-extensions
+        id: lock
+        run: |
+          sha=$(tr -d '[:space:]' <ci/engine.lock)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Engine [`$sha`](https://github.com/FantasyGmm/h3-ncnn-vulkan/commit/$sha)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        id: cached
+        with:
+          path: engine-install
+          key: engine-${{ matrix.platform }}-${{ steps.lock.outputs.sha }}-${{ hashFiles('ci/engine.sh', 'ci/check_engine.py') }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: steps.cached.outputs.cache-hit != 'true'
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.autocrlf
+          GIT_CONFIG_VALUE_0: 'false'
+        with:
+          repository: FantasyGmm/h3-ncnn-vulkan
+          ref: ${{ steps.lock.outputs.sha }}
+          submodules: recursive
+          path: engine-checkout
+          persist-credentials: false
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
+        if: runner.os == 'Windows' && steps.cached.outputs.cache-hit != 'true'
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make diffutils perl mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-nasm
+      - name: Build Windows worker
+        if: runner.os == 'Windows' && steps.cached.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash ci/engine.sh
+      - name: Build Apple Silicon worker
+        if: runner.os == 'macOS' && steps.cached.outputs.cache-hit != 'true'
+        run: |
+          brew install ninja nasm
+          bash ci/engine.sh
+      - name: Verify worker and licenses
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then python ci/check_engine.py engine-install; else python3 ci/check_engine.py engine-install; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: worker-${{ matrix.platform }}
+          path: engine-install/
+          retention-days: 1
+          if-no-files-found: error
+
   package:
+    needs: engine
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
@@ -43,7 +114,7 @@ jobs:
       TARGET: ${{ matrix.target }}
       CARGO_INCREMENTAL: '0'
       CARGO_TERM_COLOR: always
-      MACOSX_DEPLOYMENT_TARGET: '11.0'
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
     defaults:
       run:
         shell: bash
@@ -90,14 +161,20 @@ jobs:
           export H3_TEST_HELPER="$helper"
           cargo +stable test --locked --release --target "$test_target" --manifest-path studio/Cargo.toml -- \
             --include-ignored --skip real_encoders --skip export_queue_and_reuse \
-            --skip hardware_nvenc --skip hardware_optical_flow --skip hardware_monitor_live
+            --skip hardware_nvenc --skip hardware_optical_flow --skip hardware_monitor_live --skip local_engine_smoke
 
-      - name: Verify architecture and create package
+      - name: Download the matching worker
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ runner.os == 'Windows' && 'worker-windows-x64' || 'worker-macos-arm64' }}
+          path: engine-install
+          digest-mismatch: error
+      - name: Package desktop app with the verified worker
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then
-            python ci/package.py "$TARGET"
+            python ci/package.py "$TARGET" --engine-install engine-install
           else
-            python3 ci/package.py "$TARGET"
+            python3 ci/package.py "$TARGET" --engine-install engine-install
           fi
 
       - name: Upload desktop package

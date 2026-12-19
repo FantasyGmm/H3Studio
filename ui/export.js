@@ -79,7 +79,8 @@ function createExports(){
     const frames=target?frameTotal(target.spec):frameTotal({mode,assets:sources[mode],frames:num('frames')});
     const realRate={23.976:24000/1001,29.97:30000/1001,59.94:60000/1001,119.88:120000/1001}[rate]||rate;
     const count=Math.max(1,Math.round(frames*realRate/24));
-    $('exportStats').textContent=rate>0&&rate<=120?from+' → '+rate+' FPS  ·  '+count+' 帧':'1 – 120 FPS'
+    const dims=outputDimensions(target?.spec||tuning.current()).join(' × ');
+    $('exportStats').textContent=rate>0&&rate<=120?dims+'  ·  '+from+' → '+rate+' FPS  ·  '+count+' 帧':'1 – 120 FPS'
   }
   function showQuality(){
     const quality=$('rc').value==='quality',pro=$('codec').value==='prores';

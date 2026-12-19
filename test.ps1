@@ -1,4 +1,4 @@
-param([switch]$Nvenc,[switch]$OpticalFlow,[switch]$Monitor)
+param([switch]$Nvenc,[switch]$OpticalFlow,[switch]$Monitor,[string]$EngineModel)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\env.ps1"
 $env:H3_TEST_HELPER = "$root\work\tmp\queue-helper.exe"
@@ -9,6 +9,10 @@ if ($env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER) {
 rustc --edition=2021 "$root\tests\helper.rs" @compilerArgs -o "$env:H3_TEST_HELPER"
 if ($LASTEXITCODE) { throw 'Fixture build failed' }
 $testArgs = @('--include-ignored')
+if ($EngineModel) {
+    $env:H3_STUDIO_REAL_MODEL = (Resolve-Path -LiteralPath $EngineModel).Path
+    $testArgs += @('--test-threads=1')
+} else { $testArgs += @('--skip','local_engine_smoke') }
 if (!$Nvenc) { $testArgs += @('--skip','hardware_nvenc') }
 if (!$OpticalFlow) { $testArgs += @('--skip','hardware_optical_flow') }
 if (!$Monitor) { $testArgs += @('--skip','hardware_monitor_live') }

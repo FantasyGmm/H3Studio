@@ -1,3 +1,4 @@
+use crate::worker::{self, Reply, Worker};
 use crate::{engine::*, export};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -67,6 +68,7 @@ pub struct Studio {
     inner: Mutex<State>,
     wake: Condvar,
     child: Mutex<Option<Child>>,
+    resident: worker::Process,
 }
 fn err(e: std::io::Error) -> String {
     e.to_string()
@@ -97,6 +99,7 @@ impl Studio {
             inner: Mutex::new(state),
             wake: Condvar::new(),
             child: Mutex::new(None),
+            resident: Default::default(),
         })
     }
     pub fn lock(&self) -> MutexGuard<'_, State> {
@@ -175,13 +178,18 @@ impl Studio {
             }
             export::ffmpeg(&self.root)?;
         }
-        let mut state = self.lock();
-        let paths = state.paths.clone();
+        let paths = self.lock().paths.clone();
         if source.is_none() {
             paths.check()?;
+            if spec.extensions.requires_flags() {
+                paths
+                    .capabilities(&self.data.join("cache"))
+                    .check(&spec.extensions)?;
+            }
         } else if !paths.output.is_absolute() || !paths.output.is_dir() {
             return Err("找不到输出目录".into());
         }
+        let mut state = self.lock();
         let mut id = now().max(state.jobs.first().map_or(0, |j| j.id + 1));
         let output = loop {
             let path = paths.output.join(format!("H3-{id}.{}", spec.format));
@@ -239,6 +247,9 @@ impl Studio {
                     if let Some(c) = self.child.lock().unwrap().as_mut() {
                         let _ = c.kill();
                     }
+                    if let Some(c) = self.resident.lock().unwrap().as_mut() {
+                        let _ = c.kill();
+                    }
                 }
             }
             _ => return Err("未知操作".into()),
@@ -257,6 +268,10 @@ impl Studio {
         }
         self.save(&mut s);
         self.wake.notify_all();
+        if let Some(c) = self.resident.lock().unwrap().as_mut() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
         if let Some(c) = self.child.lock().unwrap().as_mut() {
             let _ = c.kill();
             let _ = c.wait();
@@ -266,6 +281,10 @@ impl Studio {
         self.data.join(format!("logs/{id}.log"))
     }
     pub fn run(self: Arc<Self>) {
+        let mut worker: Option<Worker> = None;
+        // Rendering in the isolated desktop test profile requires a separate opt-in.
+        let render = !cfg!(feature = "desktop-test")
+            || std::env::var("H3_TEST_RENDER").as_deref() == Ok("1");
         loop {
             let job = {
                 let mut state = self.lock();
@@ -274,10 +293,12 @@ impl Studio {
                         return;
                     }
                     if !state.paused {
-                        if let Some(job) = state.jobs.iter_mut().rev().find(|j| {
-                            j.status == "queued"
-                                && (!cfg!(feature = "desktop-test") || j.source.is_some())
-                        }) {
+                        if let Some(job) = state
+                            .jobs
+                            .iter_mut()
+                            .rev()
+                            .find(|j| j.status == "queued" && (render || j.source.is_some()))
+                        {
                             job.started = now();
                             job.status = "running".into();
                             job.progress.stage = "正在启动".into();
@@ -286,10 +307,22 @@ impl Studio {
                             break result;
                         }
                     }
+                    if worker.is_some() {
+                        drop(state);
+                        worker.take();
+                        state = self.lock();
+                        continue;
+                    }
                     state = self.wake.wait(state).unwrap();
                 }
             };
-            let result = self.execute(&job);
+            if worker.as_ref().is_some_and(|w| !w.matches(&job)) {
+                worker.take();
+            }
+            let result = self.execute(&job, &mut worker);
+            if result.is_err() {
+                worker.take();
+            }
             let mut state = self.lock();
             if state.exiting {
                 return;
@@ -309,14 +342,14 @@ impl Studio {
             self.save(&mut state);
         }
     }
-    fn execute(self: &Arc<Self>, job: &Job) -> Res<()> {
+    fn execute(self: &Arc<Self>, job: &Job, worker: &mut Option<Worker>) -> Res<()> {
         let cache = self.data.join("cache").join(job.id.to_string());
         fs::create_dir(&cache).map_err(err)?;
-        let result = self.process(job, &cache);
+        let result = self.process(job, &cache, worker);
         let _ = fs::remove_dir_all(&cache);
         result
     }
-    fn process(self: &Arc<Self>, job: &Job, cache: &Path) -> Res<()> {
+    fn process(self: &Arc<Self>, job: &Job, cache: &Path, worker: &mut Option<Worker>) -> Res<()> {
         let id = job.id;
         let s = &job.spec;
         let exe = if s.export.is_some() {
@@ -340,7 +373,35 @@ impl Studio {
             if path.exists() {
                 return Err("源文件已存在".into());
             }
-            self.render(job, &path, cache)?;
+            let pending = path.with_extension(format!("render.{}", s.engine_format()));
+            if pending.exists() {
+                return Err("临时源文件已存在".into());
+            }
+            let result = self.render(job, &pending, cache, worker).and_then(|_| {
+                if !self.running(id) {
+                    return Err("已取消".into());
+                }
+                if path.exists() {
+                    return Err("源文件已存在".into());
+                }
+                fs::rename(&pending, &path).map_err(err)
+            });
+            if result.is_err() {
+                let _ = fs::remove_file(&pending);
+            }
+            result?;
+            if worker.as_ref().is_some_and(|w| {
+                let state = self.lock();
+                state.paused
+                    || !state
+                        .jobs
+                        .iter()
+                        .rev()
+                        .find(|j| j.status == "queued")
+                        .is_some_and(|j| w.matches(j))
+            }) {
+                worker.take();
+            }
             if s.export.is_some() {
                 let mut state = self.lock();
                 if let Some(j) = state.jobs.iter_mut().find(|j| j.id == id) {
@@ -420,15 +481,114 @@ impl Studio {
         }
         Ok(())
     }
-    fn render(self: &Arc<Self>, job: &Job, path: &Path, cache: &Path) -> Res<()> {
+    fn running(&self, id: u64) -> bool {
+        let state = self.lock();
+        !state.exiting
+            && state
+                .jobs
+                .iter()
+                .any(|j| j.id == id && j.status == "running")
+    }
+    fn render(
+        self: &Arc<Self>,
+        job: &Job,
+        path: &Path,
+        cache: &Path,
+        worker: &mut Option<Worker>,
+    ) -> Res<()> {
         let frames = cache.join("frames");
-        let preview =
-            (job.spec.live && job.paths.supports_preview(cache)).then_some(frames.as_path());
+        let caps = job.paths.capabilities(cache);
+        caps.check(&job.spec.extensions)?;
+        let preview = (job.spec.live && caps.preview()).then_some(frames.as_path());
         if let Some(p) = preview {
             fs::create_dir_all(p).map_err(err)?;
         }
         let cmd = job.spec.command(&job.paths, path, cache, preview);
+        if job.spec.extensions.serve {
+            let mut log = File::options()
+                .create(true)
+                .append(true)
+                .open(self.log(job.id))
+                .map_err(err)?;
+            let mut setup = || -> Res<String> {
+                if !caps.serve {
+                    return Err("当前引擎未提供 --serve".into());
+                }
+                let data = worker::request(&cmd)?;
+                if worker.is_none() {
+                    *worker = Some(Worker::start(
+                        job,
+                        &self.data.join("cache"),
+                        self.resident.clone(),
+                    )?);
+                }
+                Ok(data)
+            };
+            let reply = match setup() {
+                Ok(data) => {
+                    if !self.running(job.id) {
+                        return Err("已取消".into());
+                    }
+                    if let Some(p) = self.resident.lock().unwrap().as_ref() {
+                        let _ = writeln!(log, "常驻引擎 · PID {}", p.id());
+                    }
+                    worker.as_mut().unwrap().run(&data, |line| {
+                        if let Some(line) = line {
+                            let _ = writeln!(log, "{line}");
+                            if let Some(j) = self.lock().jobs.iter_mut().find(|j| j.id == job.id) {
+                                j.progress.read(line)
+                            }
+                        } else if let Some(dir) = preview {
+                            self.update_preview(job.id, dir);
+                        }
+                    })
+                }
+                Err(e) => Reply::Disconnected(e),
+            };
+            match reply {
+                Reply::Done => return check_video(path),
+                Reply::Rejected(e) => return Err(format!("引擎拒绝任务 · {e}")),
+                Reply::Disconnected(e) => {
+                    worker.take();
+                    if !self.running(job.id) {
+                        return Err("已取消".into());
+                    }
+                    if path.exists() {
+                        fs::remove_file(path).map_err(err)?;
+                    }
+                    if let Some(dir) = preview {
+                        fs::remove_dir_all(dir).map_err(err)?;
+                        fs::create_dir(dir).map_err(err)?;
+                    }
+                    if let Some(j) = self.lock().jobs.iter_mut().find(|j| j.id == job.id) {
+                        j.preview = None;
+                        j.progress = Progress {
+                            stage: "启动单进程".into(),
+                            ..Progress::default()
+                        };
+                    }
+                    let _ = writeln!(log, "{e} · 回退单进程");
+                }
+            }
+        }
         self.run_process(job, cmd, preview, path)
+    }
+    fn update_preview(&self, id: u64, frames: &Path) {
+        let step = self
+            .lock()
+            .jobs
+            .iter()
+            .find(|j| j.id == id)
+            .map_or(0, |j| j.progress.step);
+        let latest = latest_png(frames, step);
+        if let Some(j) = self
+            .lock()
+            .jobs
+            .iter_mut()
+            .find(|j| j.id == id && j.status == "running")
+        {
+            j.preview = latest;
+        }
     }
     fn run_process(
         self: &Arc<Self>,
@@ -485,10 +645,7 @@ impl Studio {
                 }
             }
             if let Some(frames) = preview {
-                let latest = latest_png(frames);
-                if let Some(j) = self.lock().jobs.iter_mut().find(|j| j.id == id) {
-                    j.preview = latest;
-                }
+                self.update_preview(id, frames);
             }
             thread::sleep(Duration::from_millis(350));
         };
@@ -500,10 +657,7 @@ impl Studio {
                 tail
             });
         }
-        if !target.is_file() || target.metadata().map_err(err)?.len() == 0 {
-            return Err("引擎没有写出视频".into());
-        }
-        Ok(())
+        check_video(target)
     }
     fn read_log(&self, id: u64, input: impl Read, mut file: File) -> String {
         let mut tail = String::new();
@@ -544,7 +698,20 @@ impl Studio {
         tail
     }
 }
-fn latest_png(dir: &Path) -> Option<PathBuf> {
+fn check_video(target: &Path) -> Res<()> {
+    if !target.is_file() || target.metadata().map_err(err)?.len() == 0 {
+        return Err("引擎没有写出视频".into());
+    }
+    Ok(())
+}
+fn latest_png(dir: &Path, step: u32) -> Option<PathBuf> {
+    // Fast path for the extension engine. Do not trust paths printed to stderr.
+    for name in [format!("step_{step:02}.png"), "latest.png".to_owned()] {
+        let path = dir.join(name);
+        if path.metadata().is_ok_and(|m| m.is_file() && m.len() >= 32) {
+            return Some(path);
+        }
+    }
     fs::read_dir(dir)
         .ok()?
         .flatten()

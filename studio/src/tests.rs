@@ -1,4 +1,5 @@
 use super::*;
+mod extended;
 use std::time::{Duration, Instant};
 
 fn spec() -> Spec {
@@ -21,7 +22,116 @@ fn spec() -> Spec {
         video_edge: 768,
         assets: vec![],
         live: true,
+        extensions: Default::default(),
     }
+}
+
+// Opt in explicitly. Never read or resume the user's Studio queue.
+#[test]
+#[ignore = "Requires H3_STUDIO_REAL_MODEL, extended engine and a compatible GPU"]
+fn local_engine_smoke() {
+    let Some(model) = std::env::var_os("H3_STUDIO_REAL_MODEL") else {
+        return;
+    };
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let data = std::env::temp_dir().join(format!("引擎 联测-{}", std::process::id()));
+    fs::create_dir(&data).unwrap();
+    for dir in ["logs", "cache"] {
+        fs::create_dir(data.join(dir)).unwrap();
+    }
+    let st = Studio::load(root, data.clone());
+    let mut paths = Paths::defaults(root);
+    paths.model = model.into();
+    paths.output = data.join("中文 输出");
+    st.set_paths(paths).unwrap();
+    let mut s = spec();
+    s.width = 256;
+    s.height = 160;
+    s.frames = 22;
+    s.steps = 4;
+    s.ram = 32768;
+    s.vram = 13000;
+    s.gpu = 0;
+    s.prompt = "晨光照进窗户，蓝色花瓶里的花轻轻摇动。\n远处传来鸟鸣。".into();
+    s.extensions.serve = true;
+    s.extensions.draft = Some(extensions::Draft {
+        scale: 0.5,
+        steps: 1,
+    });
+    s.extensions.sparse = 2;
+    let first = st.enqueue(s.clone()).unwrap();
+    s.extensions.draft = None;
+    s.extensions.sparse = 0;
+    s.frames = 56;
+    s.steps = 3;
+    s.extensions.window = Some(extensions::Window {
+        frames: 39,
+        overlap: 22,
+        blend: "average".into(),
+    });
+    s.format = "mp4".into();
+    s.export = Some(options("h264", 30000));
+    let second = st.enqueue(s.clone()).unwrap();
+    s.extensions.window = None;
+    s.prompt = "雨后池塘，一片绿叶随水面飘动。".into();
+    let third = st.enqueue(s).unwrap();
+    let studio = st.clone();
+    let t = thread::spawn(move || studio.run());
+    let start = Instant::now();
+    let mut preview = false;
+    let mut last = String::new();
+    println!("workspace {}", data.display());
+    loop {
+        let jobs = st.lock().jobs.clone();
+        preview |= jobs
+            .iter()
+            .any(|j| j.id == first && j.preview.as_ref().is_some_and(|path| path.is_file()));
+        let Some(job) = jobs.iter().rev().find(|j| j.active()) else {
+            break;
+        };
+        let stage = format!(
+            "{} {} {}/{}",
+            job.id, job.progress.stage, job.progress.step, job.progress.total
+        );
+        if stage != last {
+            println!("{}s {stage}", start.elapsed().as_secs());
+            last = stage
+        }
+        if job.id == third && job.status == "running" && job.progress.stage != "正在启动" {
+            st.action("cancel", third).unwrap();
+        }
+        if start.elapsed() > Duration::from_secs(600) {
+            st.close();
+            panic!("timeout")
+        }
+        thread::sleep(Duration::from_millis(150));
+    }
+    st.close();
+    t.join().unwrap();
+    let mut pids = vec![];
+    for j in st.lock().jobs.iter().rev() {
+        let log = fs::read_to_string(st.log(j.id)).unwrap();
+        pids.push(log.lines().find(|l| l.contains("PID ")).unwrap().to_owned());
+        println!(
+            "{} {} {} {} {}",
+            j.id,
+            j.status,
+            j.output.display(),
+            j.error,
+            pids.last().unwrap()
+        );
+        if j.id == first || j.id == second {
+            assert_eq!(j.status, "done");
+            assert!(j.output.is_file());
+        } else {
+            assert_eq!(j.status, "cancelled");
+            assert!(!j.output.exists());
+        }
+        assert!(!log.contains("回退单进程"));
+    }
+    assert!(pids.windows(2).all(|p| p[0] == p[1]));
+    assert!(preview);
+    assert!(fs::read_dir(data.join("cache")).unwrap().next().is_none());
 }
 fn asset(kind: &str) -> Asset {
     Asset {
