@@ -18,7 +18,7 @@ function describeExtensions(ext={}){
 function createExtensions(){
   const panels=all('#advancedTabs button');
   const blocks=all('#advanced [data-feature]');
-  let caps={}, revision=0;
+  let caps={}, revision=0, probing=false;
   const supports=flag=>!!caps.flags?.includes(flag);
   function available(el,ok){
     el.disabled=!ok;
@@ -59,6 +59,8 @@ function createExtensions(){
   }
   function sync(){
     $('advancedTabs').hidden=false;
+    if(!$('generate').dataset.busy)available($('generate'),!probing&&caps.detected);
+    available($('steps'),supports('-l'));
     for(const [id,flag] of Object.entries({live:'--preview-dir',estimate:'--estimate-memory',
       gpu:'-g',ram:'--ram-budget',vram:'--vram-budget',kv:'--kv-cache-mib',rough:'--rough-mode',
       image_edge:'--reference-short-edge',video_edge:'--reference-video-short-edge',lora:'--lora'})){
@@ -115,8 +117,11 @@ function createExtensions(){
   }
   async function detect(){
     const seq=++revision;
+    probing=true;
+    available($('generate'),false);
     const result=await invoke('engine_features');
     if(seq!==revision)return;
+    probing=false;
     caps={...result,upscale:result.scale||result.size};
     if(!$('upscaleOn').checked)$('upMode').value=caps.size&&!caps.scale?'size':'scale';
     sync();updateAdvanced();duration();
@@ -131,7 +136,7 @@ function createExtensions(){
     }
     const ext=read(),w=ext.window,u=ext.upscale;
     function invalid(page,text){select(page);toast(text);return false}
-    if(ext.draft&&num('steps')&&(num('steps')<3||ext.draft.steps>num('steps')-2))
+    if(ext.draft&&supports('-l')&&num('steps')&&(num('steps')<3||ext.draft.steps>num('steps')-2))
       return invalid('sampling','草稿至少需要 3 个采样点，并保留一步细化');
     if(w){
       if(w.frames>=num('frames')||w.overlap>=w.frames)return invalid('sampling','重叠帧数须小于窗口，窗口须小于单段帧数');
@@ -151,5 +156,5 @@ function createExtensions(){
     if(path){$('upDir').value=path;clearEstimate()}
   });
   $('advanced').addEventListener('input',sync);
-  return {load,read,current,select,detect,validate,inputs,supports,detected:()=>caps.detected,open(){select('compute');sync()}};
+  return {load,read,current,select,detect,validate,inputs,supports,detected:()=>!probing&&caps.detected,open(){select('compute');sync()}};
 }

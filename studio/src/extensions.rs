@@ -44,7 +44,8 @@ impl Capabilities {
         let has = |flag: &str| flags.contains(flag);
         let modes = help.to_ascii_lowercase();
         Self {
-            detected: has("-p") && has("-o") && has("-m"),
+            // These are required to reproduce a queued job's canvas, timing and seed.
+            detected: ["-p", "-o", "-m", "-s", "-f", "-r"].into_iter().all(has),
             keyframes: has("-t") && modes.contains("fl2va"),
             references: has("-t") && modes.contains("ref2va"),
             preview: has("--preview-dir"),
@@ -90,6 +91,7 @@ impl Capabilities {
                 self.has("--lora-scale"),
                 "LoRA 强度",
             ),
+            (s.steps > 0, self.has("-l"), "指定采样点"),
             (s.gpu >= 0, self.has("-g"), "指定 GPU"),
             (s.rough > 0, self.has("--rough-mode"), "粗略模式"),
             (s.ram > 0, self.has("--ram-budget"), "内存上限"),

@@ -124,6 +124,8 @@ input[type=range]::-webkit-slider-thumb{appearance:none;margin-top:-6px;backgrou
 .primary{font-size:14px;font-weight:650;color:#141617;border-radius:10px;background:var(--yellow);padding:11px 24px;position:relative}
 .primary:hover{color:#141617;background:#ffe04a;box-shadow:0 4px 18px #ecbb0033;transform:translateY(-1px)}
 #generate{width:100%;height:50px;font-size:16px;letter-spacing:.03em}
+#generate:disabled{filter:grayscale(1);box-shadow:none;transform:none}
+#steps:disabled{opacity:.46;cursor:default}
 #generate svg{width:21px;height:21px}
 #generate i:last-child{position:absolute;right:18px;transition:transform .24s var(--ease)}
 #generate:hover i:last-child{transform:translateX(4px)}

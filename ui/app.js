@@ -123,7 +123,7 @@ function spec(){
   if(document.querySelector('[data-mode="'+mode+'"]').disabled)throw Error('当前引擎不支持所选模式');
   for(const key in defaults){
     let el=$(key);
-    if(el.disabled){obj[key]=key==='gpu'?-1:Number(defaults[key]);continue}
+    if(el.disabled){obj[key]=key==='gpu'?-1:key==='steps'?0:Number(defaults[key]);continue}
     if(!el.checkValidity()||(!el.value&&['width','height','kv','video_edge','image_edge'].includes(key))){
       if(advancedKeys.includes(key)&&!$('advanced').open)$('advancedButton').click();
       el.focus();throw Error(el.validationMessage||'请补全参数');
@@ -229,11 +229,11 @@ function tab(g){
 click('create',()=>tab(false));click('gallery',()=>tab(true));
 click('generate',async()=>{
   const s=spec();
-  $('generate').disabled=true;
+  $('generate').dataset.busy='1';$('generate').disabled=true;
   try{
     await invoke('add',{spec:s}); selected=0;
     await refresh();document.querySelector('#jobs').scrollTop=0;
-  }finally{$('generate').disabled=false}
+  }finally{delete $('generate').dataset.busy;$('generate').disabled=!tuning.detected()}
 });
 document.addEventListener('keydown',e=>{
   if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!library&&!document.querySelector('dialog[open]')){

@@ -249,7 +249,7 @@ impl Spec {
         for _ in 0..self.segments() {
             cmd.arg("-f").arg(self.frames.to_string());
         }
-        if self.steps > 0 {
+        if self.steps > 0 && caps.has("-l") {
             cmd.arg("-l").arg(self.steps.to_string());
         }
         if self.gpu >= 0 {

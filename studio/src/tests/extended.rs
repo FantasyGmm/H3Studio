@@ -23,6 +23,23 @@ fn limited_engines_only_receive_advertised_options() {
 }
 
 #[test]
+fn engines_without_scheduler_control_use_their_own_schedule() {
+    let required = "-m -p -o -s -f -r";
+    for flag in required.split_whitespace() {
+        assert!(!Capabilities::parse(&required.replace(flag, "")).detected);
+    }
+    let caps = Capabilities::parse(required);
+    let mut s = spec();
+    assert!(caps.detected);
+    assert!(caps.validate_spec(&s).unwrap_err().contains("采样点"));
+    s.steps = 0;
+    caps.validate_spec(&s).unwrap();
+    let paths = Paths::defaults(Path::new("."));
+    let cmd = s.command(&paths, Path::new("out.webm"), Path::new("."), None, &caps);
+    assert!(!cmd.get_args().any(|arg| arg == "-l"));
+}
+
+#[test]
 fn new_installs_prefer_bundled_and_saved_external_paths_win() {
     let (st, root) = fixture("bundled");
     let external = st.lock().paths.clone();

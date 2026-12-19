@@ -66,7 +66,7 @@ fn main() {
         return serve();
     }
     if args.get(1).is_some_and(|arg| arg == "-h") {
-        eprintln!("-m -p -o -t t2va fl2va ref2va -i -g --ram-budget --vram-budget --rough-mode --kv-cache-mib");
+        eprintln!("-m -p -o -s -f -r -l -t t2va fl2va ref2va -i -g --ram-budget --vram-budget --rough-mode --kv-cache-mib");
         eprintln!("--preview-dir DIR --serve --draft-scale --draft-steps --sparse-attn --md-window --md-overlap --md-blend --strict-vram --latent-upscaler --upscale-size --upscale-scale");
         return;
     }
