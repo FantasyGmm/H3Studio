@@ -164,7 +164,6 @@ function createMonitor(){
   $('resetMeters').onclick=()=>{draft=new Set(defaults);choices()};
   $('monitorTab').onclick=()=>selectTab(true);
   $('pathsTab').onclick=()=>selectTab(false);
-  $('tuneMeters').onclick=()=>{panel.close();$('settings').click();selectTab(true)};
   function update(){
     const next=options.enabled?options.interval:0;
     if(!ready||next===interval)return;
@@ -174,9 +173,9 @@ function createMonitor(){
   }
   window.__TAURI__.event.listen('hardware-sample',receive).then(()=>{ready=true;update()}).catch(console.error);
   return {
-    prepare(){
+    prepare(tab){
       enabled.checked=options.enabled;$('monitorInterval').value=options.interval;
-      draft=new Set(options.keys);selectTab(false);hideTip()
+      draft=new Set(options.keys);selectTab(tab==='monitor');hideTip()
     },
     save(){
       options={enabled:enabled.checked,interval:num('monitorInterval'),keys:[...draft]};

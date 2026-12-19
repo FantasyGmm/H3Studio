@@ -414,16 +414,21 @@ function engineChoice(){
   b.textContent=bundled&&prefs.engine===bundled?'已用内置':'使用内置';
   b.title=bundled||'当前安装包未附带引擎';
 }
-click('settings',async()=>{
+async function openSettings(tab){
   const mcp=await invoke('mcp_settings');
   prefs={...state.paths};
-  hardware.prepare();
+  hardware.prepare(tab);
   $('paths').innerHTML=Object.entries({engine:'生成引擎',model:'模型目录',output:'输出目录'}).map(([k,label])=>
     '<label>'+label+'</label><div class="row"><input readonly id="path-'+k+'" value="'+esc(prefs[k])+'">'+(k==='engine'?'<button class="small" id="useBundled"></button>':'')+btn('folder','选择'+label,'data-path="'+k+'"')+'</div>'
   ).join('')+'<div class="row" id="mcpRow"><label for="mcpOn">允许 MCP 控制</label><button class="small" id="copyMcp">复制配置</button><input type="checkbox" id="mcpOn"></div>';
   $('mcpOn').checked=mcp.enabled;
   $('copyMcp').onclick=async()=>{await navigator.clipboard.writeText(JSON.stringify(mcp.config,null,2));$('copyMcp').textContent='已复制'};
   engineChoice();$('prefs').showModal();health()
+}
+click('settings',()=>openSettings('paths'));
+click('tuneMeters',()=>{
+  $('monitorPanel').close();
+  return openSettings('monitor')
 });
 $('paths').onclick=async e=>{
   if(e.target.id==='useBundled'&&bundled){
