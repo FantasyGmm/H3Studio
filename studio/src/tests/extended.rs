@@ -34,6 +34,17 @@ fn new_installs_prefer_bundled_and_saved_external_paths_win() {
     assert_eq!(Paths::defaults(&root).engine, exe);
     let loaded = Studio::load(&root, root.join("data"));
     assert_eq!(loaded.lock().paths.engine, external.engine);
+    let mut alt = external.clone();
+    alt.engine = root.join(if cfg!(windows) {
+        "h3-ncnn-vulkan-legacy.EXE"
+    } else {
+        "h3-ncnn-vulkan-legacy"
+    });
+    fs::write(&alt.engine, []).unwrap();
+    assert!(alt.engine_file());
+    alt.engine = root.join("other.exe");
+    fs::write(&alt.engine, []).unwrap();
+    assert!(!alt.engine_file());
     fs::remove_dir_all(root).unwrap();
 }
 

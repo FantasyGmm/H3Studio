@@ -20,30 +20,13 @@ VERSION = CONFIG["version"]
 DIST = ROOT / "dist"
 WINDOWS = {"i686-pc-windows-msvc": ("x86", 0x14C), "x86_64-pc-windows-msvc": ("x64", 0x8664)}
 MAC = "aarch64-apple-darwin"
-KIT_MANIFEST = "392ef9905c1d1bdee2e5057f08e99723deb78ef20c7c9a96da62bdbb0c3497fd"
-
-
-def engine_files(kit):
-    """Only include the audited x64 kit. Never walk a runtime or user folder."""
-    manifest = (kit / "SHA256SUMS").read_bytes()
-    if hashlib.sha256(manifest).hexdigest() != KIT_MANIFEST:
-        raise ValueError("Expected the original BF16 extension kit manifest")
-    files = {"engine/SHA256SUMS": manifest}
-    for entry in manifest.decode("utf-8").splitlines():
-        expected, path = entry.split("  ", 1)
-        path = path.replace("\\", "/")
-        data = (kit / path).read_bytes()
-        if hashlib.sha256(data).hexdigest() != expected.lower():
-            raise ValueError(f"Engine kit verification failed for {path}")
-        files[f"engine/{path}"] = data
-    return files
 
 
 def run(*args):
     subprocess.run(args, check=True)
 
 
-def windows_package(binary, arch, machine, kit=None, install=None):
+def windows_package(binary, arch, machine, install=None):
     with binary.open("rb") as f:
         if f.read(2) != b"MZ":
             raise ValueError("Missing DOS header")
@@ -51,7 +34,7 @@ def windows_package(binary, arch, machine, kit=None, install=None):
         f.seek(struct.unpack("<I", f.read(4))[0])
         if f.read(4) != b"PE\0\0" or struct.unpack("<H", f.read(2))[0] != machine:
             raise ValueError(f"Expected Windows {arch} executable")
-    extras = engine_files(kit) if kit else {}
+    extras = {}
     if install:
         worker = verify(install, False)
         extras["runtime/h3/" + worker.name] = worker.read_bytes()
@@ -59,11 +42,10 @@ def windows_package(binary, arch, machine, kit=None, install=None):
         for path in (install / "share").rglob("*"):
             if path.is_file():
                 extras["runtime/h3/" + path.relative_to(install).as_posix()] = path.read_bytes()
-    suffix = "-BF16" if kit else ""
-    package = DIST / f"H3Studio-{VERSION}-windows-{arch}{suffix}.zip"
+    package = DIST / f"H3Studio-{VERSION}-windows-{arch}.zip"
     with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED) as z:
         z.write(binary, f"{NAME}.exe")
-        z.write(ROOT / ("ci/README-BF16.txt" if kit else "ci/README.txt"), "README.txt")
+        z.write(ROOT / "ci/README.txt", "README.txt")
         for name, data in extras.items():
             z.writestr(name, data)
         z.write(STUDIO / "vendor/embed-resource/LICENSE", "embed-resource-LICENSE.txt")
@@ -140,19 +122,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("target", choices=[*WINDOWS, MAC])
     parser.add_argument("--bin-dir", type=Path, help="Override target-specific release directory")
-    engine = parser.add_mutually_exclusive_group()
-    engine.add_argument("--engine-kit", type=Path, help="Verified local BF16 kit for a separate x64 ZIP")
-    engine.add_argument("--engine-install", type=Path, help="CMake install tree built from ci/engine.lock")
+    parser.add_argument("--engine-install", type=Path, help="CMake install tree built from ci/engine.lock")
     args = parser.parse_args()
-    if args.engine_kit and args.target != "x86_64-pc-windows-msvc":
-        parser.error("The optional engine kit is for Windows x64 only")
     folder = args.bin_dir or STUDIO / "target" / args.target / "release"
     DIST.mkdir(exist_ok=True)
     if args.target == MAC:
         package = mac_package(folder / "h3-studio", args.engine_install)
     else:
-        package = windows_package(folder / "h3-studio.exe", *WINDOWS[args.target],
-                                  kit=args.engine_kit, install=args.engine_install)
+        package = windows_package(folder / "h3-studio.exe", *WINDOWS[args.target], args.engine_install)
     sha = hashlib.sha256(package.read_bytes()).hexdigest()
     print(sha, package.name)
     if "GITHUB_STEP_SUMMARY" in os.environ:

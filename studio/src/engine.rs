@@ -44,11 +44,29 @@ impl Paths {
             output: root.join("data").join("output"),
         }
     }
+    pub fn engine_file(&self) -> bool {
+        let Some(name) = self.engine.file_name().and_then(|s| s.to_str()) else {
+            return false;
+        };
+        let name = name.to_ascii_lowercase();
+        let stem = if cfg!(windows) {
+            let Some(stem) = name.strip_suffix(".exe") else {
+                return false;
+            };
+            stem
+        } else {
+            name.as_str()
+        };
+        // Accept side-by-side versioned builds without launching unrelated files.
+        let Some(suffix) = stem.strip_prefix("h3-ncnn-vulkan") else {
+            return false;
+        };
+        (suffix.is_empty() || suffix.starts_with(['-', '_', '.', ' ']))
+            && self.engine.is_absolute()
+            && self.engine.is_file()
+    }
     pub fn check(&self) -> Res<()> {
-        if !self.engine.is_absolute()
-            || !self.engine.is_file()
-            || self.engine.file_name().and_then(|s| s.to_str()) != Some(binary())
-        {
+        if !self.engine_file() {
             return Err(format!("请选择 {}", binary()));
         }
         if !self.model.is_absolute()

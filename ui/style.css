@@ -248,6 +248,8 @@ pre{font-size:12px;background:var(--log);color:#e5e8ec;max-height:38vh;overflow:
 #advanced .unsupported{opacity:.46;filter:grayscale(1)}
 #advanced .unsupported button:disabled,#advanced .optionBlock.unsupported>:not(.live){opacity:1}
 #advanced .unsupported label{cursor:default}
+#advanced #live:disabled{background:var(--switch)}
+#advanced #live:disabled::before{transform:none}
 #advanced #loras input:disabled{opacity:.46}
 #paths .row .small{margin:0 4px;flex-shrink:0}
 #upPath,#sizeFields{gap:8px}

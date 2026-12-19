@@ -1,4 +1,4 @@
-use crate::engine::{binary, Paths, Res, Spec};
+use crate::engine::{Paths, Res, Spec};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
@@ -150,10 +150,7 @@ impl Paths {
     }
 
     pub fn capabilities(&self, cache: &Path) -> Capabilities {
-        if !self.engine.is_absolute()
-            || !self.engine.is_file()
-            || self.engine.file_name().and_then(|s| s.to_str()) != Some(binary())
-        {
+        if !self.engine_file() {
             return Capabilities::default();
         }
         let Ok(mut child) = self

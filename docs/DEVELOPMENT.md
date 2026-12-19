@@ -9,6 +9,9 @@
 | `ui/` | 原生前端，包含创作页、设置弹窗、作品库和预览区。Tauri 在编译时嵌入静态文件 |
 | `studio/src/main.rs` | 应用生命周期、文件选择、前端命令及媒体文件访问授权 |
 | `studio/src/engine.rs` | 模型与素材检查、H3 命令生成、引擎日志解析 |
+| `studio/src/extensions.rs`、`ui/extensions.js` | 引擎能力检测、采样增强、超分模型检查及输出尺寸 |
+| `studio/src/worker.rs` | 通过标准输入输出使用可选的常驻协议，隔离进程缓存 |
+| [`ci/engine.lock`](../ci/engine.lock)、[`ci/engine.sh`](../ci/engine.sh) | 引擎提交锁定与 Windows、macOS 构建步骤 |
 | `studio/src/queue.rs` | 队列持久化、进程管理、取消及失败重试 |
 | `studio/src/export.rs` | FFmpeg 参数、编解码、帧率转换和回退策略 |
 | `studio/src/monitor/`、`ui/monitor.js` | 后台采样线程、可选显卡驱动接口、标题栏和历史曲线 |
@@ -31,11 +34,30 @@ cargo fmt --manifest-path studio/Cargo.toml --check
 
 Linux 和 macOS 使用 `engine/h3-ncnn-vulkan` 与 `tools/media/ffmpeg`，也支持从 PATH 查找 FFmpeg。macOS 还会检查 `/opt/homebrew/bin/ffmpeg`。请确认引擎和 FFmpeg 具有执行权限。
 
+## 内置引擎与外部引擎
+
+引擎代码保存在 [codex/studio-bf16-extensions](https://github.com/FantasyGmm/h3-ncnn-vulkan/tree/codex/studio-bf16-extensions)。分支从 [BF16 加载与内存规划](https://github.com/FantasyGmm/h3-ncnn-vulkan/commit/152e5f6cf7931c708a6b82be16b7e2a1db01219b) 延伸，包含 [采样扩展和 Windows 中文路径修复](https://github.com/FantasyGmm/h3-ncnn-vulkan/commit/1080bff)。CI 仅检出 `ci/engine.lock` 指定的 40 位提交。更新引擎时先在引擎分支验证改动，再单独更新锁文件。如果上游更换了 ncnn，需同步检查工作流中的子模块版本。
+
+CMake 将 `h3_core` 编为静态库。隔离的 C++ 进程通过函数 `h3::generate` 调用它。Rust 管理进程、队列和导出，单次任务可走 CLI，常驻任务通过标准输入输出的 `RUN` 协议传递参数。这样可以在取消时终止推理进程，避免驱动崩溃连带退出界面，也允许 x86 GUI 调用 x64 工作进程。Rust 进程不加载第三方引擎 DLL。
+
+Windows 打包位置为 `runtime/h3/`，原有 `engine/` 目录保留。Mac 使用应用包内的 `Contents/Helpers/h3-ncnn-vulkan`，许可证和提交号位于 `Contents/Resources/h3/`。启动时优先保留已选择的路径。功能探测只读取帮助文本，实际模型、设备与显存限制仍由推理时的检查决定。
+
+手动构建 Windows 引擎时，在安装了 GCC、CMake、Ninja、NASM、make、Perl 和 diffutils 的 MSYS2 UCRT64 终端从 Studio 根目录运行以下命令。输出位于 `engine-install`，不会替换工作区正在使用的引擎。
+
+```bash
+git -c core.autocrlf=false clone --no-checkout https://github.com/FantasyGmm/h3-ncnn-vulkan.git engine-checkout
+git -C engine-checkout -c core.autocrlf=false checkout --detach "$(cat ci/engine.lock)"
+git -C engine-checkout -c core.autocrlf=false submodule update --init --recursive
+RUNNER_OS=Windows bash ci/engine.sh
+python ci/check_engine.py engine-install
+python ci/package.py x86_64-pc-windows-msvc --bin-dir build/release --engine-install engine-install
+```
+
 ## 自动构建
 
 [Desktop packages](../.github/workflows/desktop.yml) 在推送到 `main` 或 `ci/**`、推送 `v*` 标签及提交到 `main` 的拉取请求时运行。工作流进入默认分支后也可从 Actions 页面手动运行。
 
-每个平台检查前端脚本，编译发布版并用辅助进程运行后端测试。CI 不下载模型，也不运行依赖 FFmpeg 或显卡的测试。[打包脚本](../ci/package.py) 检查 Windows 可执行文件架构和 ZIP 完整性，或检查 macOS 架构、本地签名和 DMG 完整性。构建摘要列出 SHA-256，产物保留 30 天。
+CI 为 Windows x64 和 macOS arm64 分别构建工作进程，按平台、引擎提交及构建脚本内容缓存。Windows x86 与 x64 包共享同一个 x64 工作进程。每个平台检查前端脚本，编译发布版并用辅助进程运行后端测试。CI 不下载模型，也不运行依赖 FFmpeg 或显卡的测试。[打包脚本](../ci/package.py) 检查工作进程、许可证、可执行文件架构和归档完整性。构建摘要列出 SHA-256，桌面包保留 30 天。
 
 为减少 Apple Silicon 运行器排队导致的构建取消，自动构建使用 Intel Mac 交叉编译 arm64 应用和测试程序，在 Intel Mac 上运行同一套后端测试。打包时用 `lipo` 核实应用架构。手动构建时可勾选 `Build and test on Apple Silicon` 直接在 Apple Silicon 上编译和运行测试。
 
@@ -51,13 +73,14 @@ Linux 和 macOS 使用 `engine/h3-ncnn-vulkan` 与 `tools/media/ffmpeg`，也支
 .\test.ps1
 .\test.ps1 -Monitor
 .\test.ps1 -Nvenc -OpticalFlow
+.\test.ps1 -EngineModel '模型目录的绝对路径'
 ```
 
 - 默认测试会构建一个独立的辅助进程，验证参数传递、进度、排队、取消、任务恢复和回退，无需 H3 权重。
 - `-Monitor` 增加只读硬件采样测试。单独查看读数可使用 `cargo test --release --locked --manifest-path studio/Cargo.toml -- hardware_monitor_live --ignored --nocapture`。
 - 提供 `tools/media/ffmpeg.exe` 后，会自动加入真实转码与重新导出测试。未提供时，脚本会明确跳过这两项。
 - `-Nvenc` 启用 NVIDIA 编码测试，包括 H.264 10 bit，部分显卡不支持此模式。`-OpticalFlow` 需要带 [fruc_vulkan](https://ffmpeg.org/ffmpeg-filters.html#fruc_005fvulkan) 的 FFmpeg，以及支持该扩展、NVENC 和 NVDEC 的驱动与显卡。
-- `desktop-test` 是内部 Windows 界面测试功能，依赖指定的虚拟桌面和独立测试目录。它会阻止真实 H3 生成任务执行。正式构建使用默认功能集。
+- `desktop-test` 是内部 Windows 界面测试功能，依赖指定的虚拟桌面和独立测试目录。默认阻止真实 H3 生成，只有显式设置 `H3_TEST_RENDER=1` 才允许在隔离队列中生成。正式构建使用默认功能集。
 
 ## 监控数据来源
 
@@ -87,6 +110,6 @@ Linux 和 macOS 使用 `engine/h3-ncnn-vulkan` 与 `tools/media/ffmpeg`，也支
 
 ## 已验证范围
 
-Windows x64 上已用 FFmpeg 9.1 Full 和 RTX 5080 验证 17 项测试，包括 10 组软件导出组合、硬件编解码、光流插帧和回退。短片检查覆盖 59.94、60 和 120 FPS。界面测试覆盖两种窗口尺寸、三种创作模式、设置弹窗、取消、重新导出和成片播放。
+Windows x64 上已用 FFmpeg 9.1 Full 和 RTX 5080 验证队列、扩展参数、硬件编解码、监控、光流插帧和回退。使用替代引擎验证不同模型目录之间的进程切换、断线回退、显式拒绝与恢复。界面测试覆盖亮暗主题、两种窗口尺寸、取消、重新排队、重新导出和成片播放。
 
-真实 H3 引擎已验证内存估算并运行到 DiT 阶段。尚未完成整段模型推理到成片的端到端验证。AMD AMF 的不可用回退路径经过验证，成功插帧仍需 AMD 实机测试。
+可选的 `-EngineModel` 测试需要扩展版引擎、FFmpeg 和足够的显存。它在临时目录中创建独立队列，生成两条短片，并取消第三个任务。Windows x64 已实测 BF16 加载、中文提示词与路径、草稿、稀疏注意力、滑窗融合、逐步预览、严格显存拒绝分页、常驻进程复用与显存释放。单独使用 WebM 视频和 WAV 音频作为同一任务的参考素材也已通过引擎生成和完整解码。3D 超分已验证参数和模型文件检查，仍需配套权重验证出片。AMD AMF 成功插帧仍需 AMD 实机测试。
